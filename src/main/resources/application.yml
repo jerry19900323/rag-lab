@@ -73,7 +73,7 @@ rag:
     filterable-fields: ${RAG_METADATA_FILTERABLE_FIELDS:title,topics,keywords,entity_names}
   auth:
     captcha-ttl: ${CAPTCHA_TTL:2m}
-    session-ttl: ${AUTH_SESSION_TTL:8h}
+    session-ttl: ${AUTH_SESSION_TTL:8h}åå
   web:
     connect-timeout: ${WEB_CONNECT_TIMEOUT:5s}
     request-timeout: ${WEB_REQUEST_TIMEOUT:15s}
