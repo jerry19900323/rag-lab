@@ -1,7 +1,34 @@
 package com.example.raglab.application;
 
 /** Validated routing output used by retrieval and diagnostics. */
-public record ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint) {
+public record ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint,
+        java.util.Map<String, String> metadataFilters, boolean documentEvidenceRequired,
+        KnowledgeBaseSearchIntent knowledgeBaseSearchIntent, boolean crossDocumentIdentityRequired) {
+
+    public ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint) {
+        this(route, searchQuery, reason, documentHint, java.util.Map.of(), false,
+                KnowledgeBaseSearchIntent.UNCERTAIN, false);
+    }
+
+    public ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint,
+            java.util.Map<String, String> metadataFilters) {
+        this(route, searchQuery, reason, documentHint, metadataFilters, false,
+                KnowledgeBaseSearchIntent.UNCERTAIN, false);
+    }
+
+    public ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint,
+            java.util.Map<String, String> metadataFilters, boolean documentEvidenceRequired) {
+        this(route, searchQuery, reason, documentHint, metadataFilters, documentEvidenceRequired,
+                KnowledgeBaseSearchIntent.UNCERTAIN, false);
+    }
+
+    public ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint,
+            java.util.Map<String, String> metadataFilters, boolean documentEvidenceRequired,
+            KnowledgeBaseSearchIntent knowledgeBaseSearchIntent) {
+        this(route, searchQuery, reason, documentHint, metadataFilters, documentEvidenceRequired,
+                knowledgeBaseSearchIntent, false);
+    }
+
     public ChatRoutingDecision {
         if (route == null) throw new IllegalArgumentException("route is required");
         if (reason == null || reason.isBlank()) throw new IllegalArgumentException("routing reason is required");
@@ -19,5 +46,9 @@ public record ChatRoutingDecision(ChatRoute route, String searchQuery, String re
         }
         if (route.usesDocuments() && searchQuery == null)
             throw new IllegalArgumentException("document route needs searchQuery");
+        metadataFilters = metadataFilters == null ? java.util.Map.of()
+                : java.util.Map.copyOf(metadataFilters);
+        knowledgeBaseSearchIntent = knowledgeBaseSearchIntent == null
+                ? KnowledgeBaseSearchIntent.UNCERTAIN : knowledgeBaseSearchIntent;
     }
 }

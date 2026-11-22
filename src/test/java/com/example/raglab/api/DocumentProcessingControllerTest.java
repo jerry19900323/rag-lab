@@ -44,6 +44,23 @@ class DocumentProcessingControllerTest {
                 .andExpect(jsonPath("$.chunks[1].index").value(1));
     }
 
+    @Test
+    void shouldPreviewShortTextWithDefaultChunkingOptionsAsOneChunk() throws Exception {
+        String content = "A".repeat(120) + "\n";
+        var file = new MockMultipartFile(
+                "file", "short.txt", "text/plain", content.getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/documents/preview").file(file))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.characterCount").value(121))
+                .andExpect(jsonPath("$.chunkCount").value(1))
+                .andExpect(jsonPath("$.maxCharacters").value(800))
+                .andExpect(jsonPath("$.overlapCharacters").value(100))
+                .andExpect(jsonPath("$.chunks[0].startOffset").value(0))
+                .andExpect(jsonPath("$.chunks[0].endOffset").value(120))
+                .andExpect(jsonPath("$.chunks[0].characterCount").value(120));
+    }
+
     /** Verifies that invalid chunk settings produce a useful client error. */
     @Test
     void shouldRejectInvalidChunkSettings() throws Exception {

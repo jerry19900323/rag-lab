@@ -52,7 +52,8 @@ public class WebPageImportService {
         DocumentProcessingResult processed = processingService.preview(
                 crawl.document(), request.maxCharacters(), request.overlapCharacters());
         DocumentIndexingResult indexed = indexingService.indexProcessed(
-                processed, request.documentId(), hashService.hashText(crawl.document().content()));
+                processed, request.documentId(), hashService.hashText(crawl.document().content()),
+                "WEB_PAGE", request.url(), "text/html");
         return new WebPageIndexingResult(
                 request.url(), request.followPagination(), crawl.pages(), indexed);
     }

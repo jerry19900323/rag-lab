@@ -14,10 +14,18 @@ public class ChunkSearchService {
 
     private final ElasticsearchChunkSearch search;
     private final EmbeddingService embeddingService;
+    private final MetadataFieldRegistry metadataFields;
 
-    public ChunkSearchService(ElasticsearchChunkSearch search, EmbeddingService embeddingService) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public ChunkSearchService(ElasticsearchChunkSearch search, EmbeddingService embeddingService,
+            MetadataFieldRegistry metadataFields) {
         this.search = search;
         this.embeddingService = embeddingService;
+        this.metadataFields = metadataFields;
+    }
+
+    public ChunkSearchService(ElasticsearchChunkSearch search, EmbeddingService embeddingService) {
+        this(search, embeddingService, MetadataFieldRegistry.defaults());
     }
 
     public PagedResult<ChunkSearchHit> search(ChunkSearchRequest request) {
@@ -25,10 +33,10 @@ public class ChunkSearchService {
             throw new IllegalArgumentException("Search parameters are required");
         }
         if (embeddingService.configured()) {
-            return search.searchByVector(request, embeddingService.embed(request.query()),
+            return search.searchByVector(withValidatedFilters(request), embeddingService.embed(request.query()),
                     embeddingService.modelKey());
         }
-        return search.search(request);
+        return search.search(withValidatedFilters(request));
     }
 
     /** Merges lexical and semantic candidates for answer generation using reciprocal rank. */
@@ -63,8 +71,14 @@ public class ChunkSearchService {
         public List<ChunkSearchHit> search(ChunkSearchRequest request) {
             if (!query.equals(request.query()))
                 throw new IllegalArgumentException("Search query differs from the prepared query");
-            return mergeForAnswer(request, embeddingConfigured, vector, modelKey);
+            return mergeForAnswer(withValidatedFilters(request), embeddingConfigured, vector, modelKey);
         }
+    }
+
+    private ChunkSearchRequest withValidatedFilters(ChunkSearchRequest request) {
+        return new ChunkSearchRequest(request.query(), request.documentId(), request.documentVersion(),
+                request.page(), request.size(),
+                metadataFields.validateFilters(request.metadataFilters()));
     }
 
     private List<ChunkSearchHit> mergeForAnswer(ChunkSearchRequest request,

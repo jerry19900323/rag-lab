@@ -12,11 +12,20 @@ public record DocumentIndexingResult(
         int characterCount,
         int chunkCount,
         Instant indexedAt,
-        String summary) {
+        String summary,
+        String summaryStatus,
+        String summaryCoverage) {
     public DocumentIndexingResult(String documentId, String ingestionId, String fileName,
             String documentType, String documentHash, int characterCount, int chunkCount,
             Instant indexedAt) {
         this(documentId, ingestionId, fileName, documentType, documentHash,
-                characterCount, chunkCount, indexedAt, null);
+                characterCount, chunkCount, indexedAt, null, null, null);
+    }
+
+    public DocumentIndexingResult(String documentId, String ingestionId, String fileName,
+            String documentType, String documentHash, int characterCount, int chunkCount,
+            Instant indexedAt, String summary) {
+        this(documentId, ingestionId, fileName, documentType, documentHash, characterCount,
+                chunkCount, indexedAt, summary, null, null);
     }
 }

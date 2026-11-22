@@ -12,7 +12,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Map;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +33,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("/api/chat")
 public class ChatController {
+    private static final Logger logger = LoggerFactory.getLogger(ChatController.class);
+    private static final long CHAT_STREAM_TIMEOUT_MS = 120_000L;
     private final ChatService service;
     private final ConversationHistoryService history;
     private final ChatTraceService traces;
@@ -85,20 +91,59 @@ public class ChatController {
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody ChatRequest request, HttpServletRequest httpRequest) {
         long userId = userId(httpRequest);
-        SseEmitter emitter = new SseEmitter(120_000L);
+        SseEmitter emitter = new SseEmitter(CHAT_STREAM_TIMEOUT_MS);
+        AtomicReference<String> requestId = new AtomicReference<>("pending");
+        AtomicReference<String> lastStep = new AtomicReference<>("accepted");
+        AtomicBoolean terminal = new AtomicBoolean();
+        logger.info("Chat SSE stream accepted: timeoutMs={}", CHAT_STREAM_TIMEOUT_MS);
+        emitter.onTimeout(() -> {
+            if (!terminal.compareAndSet(false, true)) return;
+            String message = "Chat request timed out before completion";
+            boolean errorDelivered = sendTerminal(emitter, "error", Map.of("message", message));
+            logger.warn("Chat SSE timed out: requestId={}, lastStep={}, timeoutMs={}, errorEventDelivered={}",
+                    requestId.get(), lastStep.get(), CHAT_STREAM_TIMEOUT_MS, errorDelivered);
+            emitter.complete();
+        });
+        emitter.onError(error -> {
+            terminal.set(true);
+            logger.warn("Chat SSE emitter reported an error: requestId={}, exceptionType={}, rootCauseType={}",
+                    requestId.get(), error.getClass().getSimpleName(), rootCauseType(error), error);
+        });
+        emitter.onCompletion(() -> {
+            terminal.set(true);
+            logger.info("Chat SSE emitter completed: requestId={}", requestId.get());
+        });
         CompletableFuture.runAsync(() -> {
             try {
-                service.stream(request, userId, sources -> send(emitter, "sources", sources),
-                        token -> send(emitter, "token", Map.of("text", token)),
-                        progress -> send(emitter, "status", progress));
-                send(emitter, "done", Map.of());
-                emitter.complete();
-            } catch (RuntimeException exception) {
-                try {
-                    send(emitter, "error", Map.of("message", exception.getMessage() == null
-                            ? "Chat request failed" : exception.getMessage()));
+                service.stream(request, userId, sources -> send(emitter, "sources", sources, terminal),
+                        token -> send(emitter, "token", Map.of("text", token), terminal),
+                        progress -> {
+                            Object id = progress.get("requestId");
+                            if (id != null) requestId.set(id.toString());
+                            Object step = progress.get("step");
+                            if (step != null) lastStep.set(step.toString());
+                            send(emitter, "status", progress, terminal);
+                        });
+                if (terminal.compareAndSet(false, true)) {
+                    boolean doneDelivered = sendTerminal(emitter, "done", Map.of());
+                    logger.info("Chat SSE finished: requestId={}, lastStep={}, doneEventDelivered={}",
+                            requestId.get(), lastStep.get(), doneDelivered);
                     emitter.complete();
-                } catch (RuntimeException disconnected) {
+                }
+            } catch (RuntimeException exception) {
+                logger.error("Chat SSE task failed: requestId={}, exceptionType={}, rootCauseType={}",
+                        requestId.get(), exception.getClass().getSimpleName(), rootCauseType(exception), exception);
+                if (!terminal.compareAndSet(false, true)) return;
+                try {
+                    boolean errorDelivered = sendTerminal(emitter, "error", Map.of("message",
+                            exception.getMessage() == null ? "Chat request failed" : exception.getMessage()));
+                    logger.info("Chat SSE failure event handled: requestId={}, lastStep={}, errorEventDelivered={}",
+                            requestId.get(), lastStep.get(), errorDelivered);
+                    emitter.complete();
+                } catch (RuntimeException | Error disconnected) {
+                    logger.warn("Chat SSE error event could not be delivered: requestId={}, exceptionType={}, "
+                                    + "rootCauseType={}", requestId.get(), disconnected.getClass().getSimpleName(),
+                            rootCauseType(disconnected), disconnected);
                     emitter.completeWithError(disconnected);
                 }
             }
@@ -106,7 +151,8 @@ public class ChatController {
         return emitter;
     }
 
-    private void send(SseEmitter emitter, String event, Object data) {
+    private void send(SseEmitter emitter, String event, Object data, AtomicBoolean terminal) {
+        if (terminal.get()) return;
         try {
             emitter.send(SseEmitter.event().name(event).data(data));
         } catch (IOException exception) {
@@ -114,9 +160,26 @@ public class ChatController {
         }
     }
 
+    private boolean sendTerminal(SseEmitter emitter, String event, Object data) {
+        try {
+            emitter.send(SseEmitter.event().name(event).data(data));
+            return true;
+        } catch (IOException | IllegalStateException exception) {
+            logger.warn("Chat SSE terminal event could not be delivered: event={}, exceptionType={}, rootCauseType={}",
+                    event, exception.getClass().getSimpleName(), rootCauseType(exception));
+            return false;
+        }
+    }
+
     private long userId(HttpServletRequest request) {
         AuthUser user = (AuthUser) request.getAttribute(BearerAuthenticationFilter.USER_ATTRIBUTE);
         if (user == null) throw new IllegalStateException("Authenticated user is required");
         return user.userId();
+    }
+
+    private String rootCauseType(Throwable failure) {
+        Throwable root = failure;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        return root.getClass().getSimpleName();
     }
 }

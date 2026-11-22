@@ -1,3 +1,4 @@
 package com.example.raglab.application;
 
-public enum ChatMode { CHAT, DOCUMENT }
+/** 显式回答模式；缺省为自动选择。 */
+public enum ChatMode { CHAT, GENERAL, DOCUMENT, HYBRID, UNCERTAIN }

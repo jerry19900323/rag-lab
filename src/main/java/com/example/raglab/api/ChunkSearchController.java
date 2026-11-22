@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.util.MultiValueMap;
 
 /** Exposes ranked chunk retrieval to authenticated clients. */
 @RestController
@@ -25,7 +26,14 @@ public class ChunkSearchController {
             @RequestParam String query,
             @RequestParam(required = false) String documentId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return service.search(new ChunkSearchRequest(query, documentId, page, size));
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam MultiValueMap<String, String> parameters) {
+        java.util.Map<String, String> filters = new java.util.LinkedHashMap<>();
+        parameters.forEach((key, values) -> {
+            if (key.startsWith("filter.") && !key.substring("filter.".length()).isBlank()
+                    && values != null && !values.isEmpty())
+                filters.put(key.substring("filter.".length()), values.get(0));
+        });
+        return service.search(new ChunkSearchRequest(query, documentId, page, size, filters));
     }
 }

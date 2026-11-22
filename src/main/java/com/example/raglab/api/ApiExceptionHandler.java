@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 /** Converts expected input failures into consistent client-facing responses. */
 @RestControllerAdvice
@@ -56,6 +57,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(EmbeddingException.class)
     @ResponseStatus(HttpStatus.BAD_GATEWAY)
     public Map<String, String> handleEmbeddingFailure(EmbeddingException exception) {
+        logDocumentRequestFailure("EMBEDDING", exception);
         return Map.of("error", exception.getMessage());
     }
 
@@ -63,12 +65,14 @@ public class ApiExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_GATEWAY)
     public Map<String, String> handleChatCompletionFailure(ChatCompletionException exception) {
         logger.warn("Returning HTTP 502 for model request failure: error={}", exception.getMessage());
+        logDocumentRequestFailure("DOCUMENT_ANALYSIS_MODEL", exception);
         return Map.of("error", exception.getMessage());
     }
 
     @ExceptionHandler(ModelConfigurationUnavailableException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     public Map<String, String> handleModelConfigurationUnavailable(ModelConfigurationUnavailableException exception) {
+        logDocumentRequestFailure("MODEL_CONFIGURATION", exception);
         return Map.of("error", exception.getMessage());
     }
 
@@ -76,6 +80,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Map<String, String> handleInvalidInput(IllegalArgumentException exception) {
+        logDocumentRequestFailure("REQUEST_VALIDATION_OR_DOCUMENT_PARSE", exception);
         return Map.of("error", exception.getMessage());
     }
 
@@ -83,6 +88,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ChunkStoreException.class)
     @ResponseStatus(HttpStatus.BAD_GATEWAY)
     public Map<String, String> handleChunkStoreFailure(ChunkStoreException exception) {
+        logDocumentRequestFailure("SEARCH_INDEX_WRITE", exception);
         return Map.of("error", "The document could not be stored in the search index");
     }
 
@@ -108,6 +114,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(DocumentIndexingConflictException.class)
     @ResponseStatus(HttpStatus.CONFLICT)
     public Map<String, String> handleIndexingConflict(DocumentIndexingConflictException exception) {
+        logDocumentRequestFailure("DOCUMENT_LOCK", exception);
         return Map.of("error", exception.getMessage());
     }
 
@@ -134,5 +141,18 @@ public class ApiExceptionHandler {
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public Map<String, String> handleInvalidCredentials(InvalidCredentialsException exception) {
         return Map.of("error", exception.getMessage());
+    }
+
+    private void logDocumentRequestFailure(String stage, RuntimeException exception) {
+        String requestId = MDC.get("requestId");
+        if (requestId == null || requestId.isBlank()) return;
+        if (exception instanceof EmbeddingException) {
+            // EmbeddingService 已记录不含异常消息和请求地址的诊断信息。
+            logger.error("Document request mapped to error response: requestId={}, stage={}, exceptionType={}",
+                    requestId, stage, exception.getClass().getSimpleName());
+        } else {
+            logger.error("Document request mapped to error response: requestId={}, stage={}, exceptionType={}",
+                    requestId, stage, exception.getClass().getSimpleName(), exception);
+        }
     }
 }

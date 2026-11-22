@@ -1,7 +1,17 @@
 package com.example.raglab.application;
 
 /** Validated keyword search parameters. */
-public record ChunkSearchRequest(String query, String documentId, int page, int size) {
+public record ChunkSearchRequest(String query, String documentId, String documentVersion, int page, int size,
+        java.util.Map<String, String> metadataFilters) {
+
+    public ChunkSearchRequest(String query, String documentId, int page, int size) {
+        this(query, documentId, null, page, size, java.util.Map.of());
+    }
+
+    public ChunkSearchRequest(String query, String documentId, int page, int size,
+            java.util.Map<String, String> metadataFilters) {
+        this(query, documentId, null, page, size, metadataFilters);
+    }
 
     public ChunkSearchRequest {
         if (query == null || query.isBlank()) {
@@ -10,6 +20,13 @@ public record ChunkSearchRequest(String query, String documentId, int page, int 
         query = query.trim();
         if (query.length() > 500) {
             throw new IllegalArgumentException("query must not exceed 500 characters");
+        }
+        metadataFilters = metadataFilters == null ? java.util.Map.of() : java.util.Map.copyOf(metadataFilters);
+        if (documentVersion != null) {
+            documentVersion = documentVersion.trim();
+            if (documentVersion.isEmpty()) documentVersion = null;
+            else if (documentVersion.length() > 200)
+                throw new IllegalArgumentException("documentVersion must not exceed 200 characters");
         }
         if (documentId != null) {
             documentId = documentId.trim();

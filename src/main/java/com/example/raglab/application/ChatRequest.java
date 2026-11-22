@@ -27,10 +27,8 @@ public record ChatRequest(String question, String documentId, Integer topK,
         if (temperature == null) temperature = 0.2;
         if (!Double.isFinite(temperature) || temperature < 0 || temperature > 2)
             throw new IllegalArgumentException("temperature must be between 0 and 2");
-        if (maxTokens == null) maxTokens = 1024;
-        if (maxTokens < 1 || maxTokens > 4096)
-            throw new IllegalArgumentException("maxTokens must be between 1 and 4096");
-        if (mode == null) mode = ChatMode.DOCUMENT;
+        if (maxTokens != null && maxTokens < 1)
+            throw new IllegalArgumentException("maxTokens must be positive when provided");
         if (conversationId != null) {
             conversationId = conversationId.trim();
             try { java.util.UUID.fromString(conversationId); }

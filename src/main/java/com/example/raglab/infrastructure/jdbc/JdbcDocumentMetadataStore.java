@@ -59,12 +59,30 @@ public class JdbcDocumentMetadataStore implements DocumentMetadataStore {
                 UPDATE rag_documents
                 SET file_name = ?, document_type = ?, document_hash = ?,
                     character_count = ?, chunk_count = ?, current_ingestion_id = ?,
-                    document_summary = ?, status = 'COMPLETED', updated_at = ?
+                    document_summary = ?, document_metadata = CAST(? AS JSON),
+                    system_metadata = CAST(? AS JSON),
+                    document_summary_status = ?, document_summary_coverage = ?,
+                    status = 'COMPLETED', updated_at = ?
                 WHERE document_id = ?
                 """,
                 metadata.fileName(), metadata.documentType(), metadata.documentHash(),
                 metadata.characterCount(), metadata.chunkCount(), metadata.ingestionId(),
-                metadata.documentSummary(), completion, metadata.documentId());
+                metadata.documentSummary(), metadata.documentMetadataJson(), metadata.systemMetadataJson(),
+                metadata.documentSummaryStatus(), metadata.documentSummaryCoverage(),
+                completion, metadata.documentId());
+    }
+
+    @Override
+    @Transactional
+    public boolean updateSummary(String documentId, String ingestionId, String summary,
+            String summaryStatus, String summaryCoverage, Instant updatedAt) {
+        return jdbcTemplate.update("""
+                UPDATE rag_documents
+                SET document_summary = ?, document_summary_status = ?,
+                    document_summary_coverage = ?, updated_at = ?
+                WHERE document_id = ? AND current_ingestion_id = ? AND status = 'COMPLETED'
+                """, summary, summaryStatus, summaryCoverage, Timestamp.from(updatedAt),
+                documentId, ingestionId) == 1;
     }
 
     @Override

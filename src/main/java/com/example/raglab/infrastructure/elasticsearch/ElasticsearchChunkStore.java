@@ -5,6 +5,8 @@ import co.elastic.clients.elasticsearch._types.Refresh;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
 import co.elastic.clients.elasticsearch.core.DeleteByQueryRequest;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
+import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import java.io.IOException;
 import java.util.List;
@@ -17,6 +19,7 @@ import org.springframework.stereotype.Component;
 /** Stores a complete document chunk generation in Elasticsearch. */
 @Component
 public class ElasticsearchChunkStore {
+    private static final int MAX_DOCUMENT_REFRESH_CHUNKS = 10_000;
 
     private static final Logger logger = LoggerFactory.getLogger(ElasticsearchChunkStore.class);
 
@@ -70,6 +73,52 @@ public class ElasticsearchChunkStore {
             }
         } catch (IOException exception) {
             throw new ChunkDeleteException("Could not delete document chunks from Elasticsearch", exception);
+        }
+    }
+
+    /** Loads one current document generation for summary-only regeneration. */
+    public List<ElasticsearchChunkDocument> loadDocumentGeneration(String documentId) {
+        try {
+            SearchResponse<ElasticsearchChunkDocument> response = elasticsearchClient.search(
+                    new SearchRequest.Builder().index(RagChunkIndexDefinition.INDEX_ALIAS)
+                            .size(MAX_DOCUMENT_REFRESH_CHUNKS).trackTotalHits(track -> track.enabled(true))
+                            .query(query -> query.term(term -> term.field("documentId").value(documentId)))
+                            .build(), ElasticsearchChunkDocument.class);
+            long total = response.hits().total() == null ? response.hits().hits().size()
+                    : response.hits().total().value();
+            if (total > MAX_DOCUMENT_REFRESH_CHUNKS)
+                throw new ChunkStoreException("Document has too many chunks for summary-only regeneration");
+            return response.hits().hits().stream().map(hit -> hit.source())
+                    .filter(Objects::nonNull).toList();
+        } catch (IOException exception) {
+            throw new ChunkStoreException("Could not load document chunks for summary regeneration", exception);
+        }
+    }
+
+    /** Updates only the deterministic profile record; ordinary Chunk vectors are untouched. */
+    public void replaceDocumentProfile(ElasticsearchChunkDocument profile) {
+        if (profile == null || !profile.documentProfile())
+            throw new IllegalArgumentException("A document profile is required");
+        logger.info("ES document profile write started: indexAlias={}, documentId={}, ingestionId={}, "
+                        + "summaryStatus={}, summaryCoverage={}, summaryCharacters={}, metadataFieldCount={}, "
+                        + "metadataFilterFieldCount={}, systemMetadataFieldCount={}",
+                RagChunkIndexDefinition.INDEX_ALIAS, profile.documentId(), profile.ingestionId(),
+                profile.systemMetadata().get("summary_status"), profile.systemMetadata().get("summary_coverage"),
+                profile.documentSummary() == null ? 0 : profile.documentSummary().length(),
+                profile.documentMetadata().size(), profile.metadataFilter().size(), profile.systemMetadata().size());
+        try {
+            BulkResponse response = elasticsearchClient.bulk(buildBulkRequest(List.of(profile)));
+            if (response.errors()) {
+                String failures = response.items().stream().filter(item -> item.error() != null)
+                        .map(this::describeFailure).collect(Collectors.joining("; "));
+                throw new ChunkStoreException("Elasticsearch summary profile update failed: " + failures);
+            }
+            logger.info("ES document profile write completed: indexAlias={}, documentId={}, ingestionId={}, "
+                            + "documentProfile={}, bulkErrors={}, elapsedMs={}", RagChunkIndexDefinition.INDEX_ALIAS,
+                    profile.documentId(), profile.ingestionId(), profile.documentProfile(), response.errors(),
+                    response.took());
+        } catch (IOException exception) {
+            throw new ChunkStoreException("Could not update document summary profile", exception);
         }
     }
 

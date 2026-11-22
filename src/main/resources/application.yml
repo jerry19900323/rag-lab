@@ -37,16 +37,40 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
+# 保留控制台输出，并将同一批日志写入文件。
+logging:
+  file:
+    name: ${RAG_LOG_FILE:logs/rag-lab.log}
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] [requestId=%X{requestId}] [documentId=%X{documentId}] [ingestionId=%X{ingestionId}] %logger{36} - %msg%n%ex"
+    file: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] [requestId=%X{requestId}] [documentId=%X{documentId}] [ingestionId=%X{ingestionId}] %logger{36} - %msg%n%ex"
+  logback:
+    rollingpolicy:
+      max-file-size: ${RAG_LOG_MAX_FILE_SIZE:10MB}
+      max-history: ${RAG_LOG_MAX_HISTORY:7}
+      total-size-cap: ${RAG_LOG_TOTAL_SIZE_CAP:100MB}
+
 rag:
   chat:
     history-max-turns: ${CHAT_HISTORY_MAX_TURNS:10}
     history-ttl: ${CHAT_HISTORY_TTL:24h}
+    document-profile-candidates: ${RAG_DOCUMENT_PROFILE_CANDIDATES:5}
+    document-selection-limit: ${RAG_DOCUMENT_SELECTION_LIMIT:3}
+    retrieval-expansion-enabled: ${RAG_RETRIEVAL_EXPANSION_ENABLED:true}
+    retrieval-expansion-max: ${RAG_RETRIEVAL_EXPANSION_MAX:1}
   model-config:
     encryption-key: ${MODEL_CONFIG_ENCRYPTION_KEY:}
   elasticsearch:
     initialize-index: ${ES_INITIALIZE_INDEX:true}
   indexing:
     lock-ttl: ${INDEXING_LOCK_TTL:5m}
+  document-summary:
+    input-window-characters: ${DOCUMENT_SUMMARY_INPUT_WINDOW_CHARACTERS:10000}
+    output-tokens: ${DOCUMENT_SUMMARY_OUTPUT_TOKENS:1200}
+    max-output-characters: ${DOCUMENT_SUMMARY_MAX_OUTPUT_CHARACTERS:5000}
+    reference-characters: ${DOCUMENT_SUMMARY_REFERENCE_CHARACTERS:500}
+  metadata:
+    filterable-fields: ${RAG_METADATA_FILTERABLE_FIELDS:title,topics,keywords,entity_names}
   auth:
     captcha-ttl: ${CAPTCHA_TTL:2m}
     session-ttl: ${AUTH_SESSION_TTL:8h}
@@ -54,4 +78,3 @@ rag:
     connect-timeout: ${WEB_CONNECT_TIMEOUT:5s}
     request-timeout: ${WEB_REQUEST_TIMEOUT:15s}
     max-response-bytes: ${WEB_MAX_RESPONSE_BYTES:2097152}
-

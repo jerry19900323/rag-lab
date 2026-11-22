@@ -24,19 +24,22 @@ public class StableTextChunker implements DocumentChunker {
         int start = skipLeadingWhitespace(text, 0);
         while (start < text.length()) {
             int hardEnd = Math.min(start + options.maxCharacters(), text.length());
-            int end = hardEnd == text.length()
+            int selectedEnd = hardEnd == text.length()
                     ? hardEnd
                     : findPreferredBoundary(text, start, hardEnd, options.maxCharacters());
-            end = trimTrailingWhitespace(text, start, end);
+            int end = trimTrailingWhitespace(text, start, selectedEnd);
 
             // A pathological whitespace region must still make forward progress.
             if (end <= start) {
                 end = hardEnd;
+                selectedEnd = hardEnd;
             }
 
             String content = text.substring(start, end);
             chunks.add(new DocumentChunk(chunks.size(), start, end, content.length(), content));
-            if (end >= text.length()) {
+            // Use the selected boundary before trimming: trailing whitespace may
+            // shorten the emitted chunk even though this iteration consumed EOF.
+            if (selectedEnd >= text.length()) {
                 break;
             }
 

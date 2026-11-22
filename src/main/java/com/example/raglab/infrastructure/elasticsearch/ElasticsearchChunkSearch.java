@@ -10,11 +10,15 @@ import com.example.raglab.application.DocumentProfileHit;
 import com.example.raglab.application.PagedResult;
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /** Executes scored keyword searches over indexed document chunks. */
 @Component
 public class ElasticsearchChunkSearch {
+    private static final Logger logger = LoggerFactory.getLogger(ElasticsearchChunkSearch.class);
 
     private final ElasticsearchClient client;
 
@@ -32,35 +36,163 @@ public class ElasticsearchChunkSearch {
     }
 
     public List<DocumentProfileHit> searchDocumentProfiles(String query, int size) {
+        return searchDocumentProfiles(query, size, null);
+    }
+
+    public List<DocumentProfileHit> searchDocumentProfiles(String query, int size, String documentId) {
+        return searchDocumentProfiles(query, size, documentId, java.util.Map.of());
+    }
+
+    public List<DocumentProfileHit> searchDocumentProfiles(String query, int size, String documentId,
+            java.util.Map<String, String> metadataFilters) {
         if (query == null || query.isBlank() || size < 1 || size > 20)
             throw new IllegalArgumentException("A document-profile query and size from 1 to 20 are required");
+        long startedNanos = System.nanoTime();
+        logger.info("Document summary search started: indexAlias={}, size={}, documentId={}, query={}, "
+                        + "metadataFilters={}", RagChunkIndexDefinition.INDEX_ALIAS, size, documentId, query,
+                metadataFilters == null ? java.util.Map.of() : metadataFilters);
         try {
             SearchResponse<ElasticsearchChunkDocument> response = client.search(
-                    buildDocumentProfileRequest(query, size), ElasticsearchChunkDocument.class);
-            return response.hits().hits().stream()
-                    .filter(hit -> hit.source() != null && hit.source().documentProfile()
-                            && hit.source().documentSummary() != null
-                            && !hit.source().documentSummary().isBlank())
-                    .map(hit -> new DocumentProfileHit(hit.source().documentId(),
-                            hit.source().fileName(), hit.source().documentSummary(),
-                            hit.score() == null ? 0.0 : hit.score()))
-                    .toList();
+                    buildDocumentProfileRequest(query, size, documentId, metadataFilters),
+                    ElasticsearchChunkDocument.class);
+            List<DocumentProfileHit> result = toProfiles(response.hits().hits());
+            logger.info("Document summary search completed: candidateCount={}, elapsedMs={}", result.size(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
+            result.forEach(profile -> logger.info("Document summary search hit: documentId={}, version={}, "
+                            + "fileName={}, summary={}, metadataDescription={}, score={}", profile.documentId(),
+                    profile.documentVersion(), profile.fileName(), profile.summary(), profile.metadataDescription(),
+                    profile.score()));
+            return result;
         } catch (IOException | RuntimeException exception) {
+            logger.error("Document summary search failed: exceptionType={}, elapsedMs={}",
+                    exception.getClass().getSimpleName(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
             throw new ChunkSearchException("Could not search document summaries", exception);
         }
     }
 
+    /** 通过已注册 Metadata 的精确值独立召回文档，不依赖摘要是否命中。 */
+    public List<DocumentProfileHit> searchDocumentProfilesByMetadata(int size, String documentId,
+            java.util.Map<String, String> metadataFilters) {
+        if (size < 1 || size > 20 || metadataFilters == null || metadataFilters.isEmpty()) return List.of();
+        long startedNanos = System.nanoTime();
+        logger.info("Document metadata candidate search started: size={}, documentScoped={}, filterFields={}",
+                size, documentId != null, metadataFilters.keySet());
+        try {
+            SearchResponse<ElasticsearchChunkDocument> response = client.search(
+                    buildDocumentMetadataRequest(size, documentId, metadataFilters),
+                    ElasticsearchChunkDocument.class);
+            List<DocumentProfileHit> result = toProfiles(response.hits().hits());
+            logger.info("Document metadata candidate search completed: candidateCount={}, elapsedMs={}",
+                    result.size(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
+            return result;
+        } catch (IOException | RuntimeException exception) {
+            logger.error("Document metadata candidate search failed: documentScoped={}, filterFields={}, "
+                            + "exceptionType={}, elapsedMs={}", documentId != null, metadataFilters.keySet(),
+                    exception.getClass().getSimpleName(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), exception);
+            throw new ChunkSearchException("Could not search document metadata", exception);
+        }
+    }
+
+    /**
+     * 使用用户原始问题中提取的词项独立召回文档。词项只与已配置的 Metadata 字段做精确匹配，
+     * 任一命中即可成为候选；它们不是后续 Chunk 检索的硬过滤条件。
+     */
+    public List<DocumentProfileHit> searchDocumentProfilesByMetadataTerms(int size, String documentId,
+            java.util.Map<String, List<String>> termsByField) {
+        if (size < 1 || size > 20 || termsByField == null || termsByField.isEmpty()) return List.of();
+        long startedNanos = System.nanoTime();
+        int termCount = termsByField.values().stream().mapToInt(List::size).sum();
+        logger.info("Document metadata term search started: indexAlias={}, size={}, documentId={}, "
+                        + "termsByField={}", RagChunkIndexDefinition.INDEX_ALIAS, size, documentId, termsByField);
+        try {
+            SearchResponse<ElasticsearchChunkDocument> response = client.search(
+                    buildDocumentMetadataTermsRequest(size, documentId, termsByField),
+                    ElasticsearchChunkDocument.class);
+            List<DocumentProfileHit> result = toProfiles(response.hits().hits());
+            logger.info("Document metadata term search completed: candidateCount={}, elapsedMs={}", result.size(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
+            result.forEach(profile -> logger.info("Document metadata term search hit: documentId={}, version={}, "
+                            + "fileName={}, summary={}, metadataDescription={}, score={}", profile.documentId(),
+                    profile.documentVersion(), profile.fileName(), profile.summary(), profile.metadataDescription(),
+                    profile.score()));
+            return result;
+        } catch (IOException | RuntimeException exception) {
+            logger.error("Document metadata term search failed: documentScoped={}, fieldCount={}, termCount={}, "
+                            + "exceptionType={}, elapsedMs={}", documentId != null, termsByField.size(), termCount,
+                    exception.getClass().getSimpleName(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos), exception);
+            throw new ChunkSearchException("Could not search document metadata terms", exception);
+        }
+    }
+
+    SearchRequest buildDocumentMetadataTermsRequest(int size, String documentId,
+            java.util.Map<String, List<String>> termsByField) {
+        return new SearchRequest.Builder().index(RagChunkIndexDefinition.INDEX_ALIAS).size(size)
+                .query(query -> query.bool(bool -> {
+                    bool.filter(filter -> filter.term(term -> term.field("documentProfile").value(true)));
+                    if (documentId != null)
+                        bool.filter(filter -> filter.term(term -> term.field("documentId").value(documentId)));
+                    termsByField.forEach((field, terms) -> terms.forEach(value ->
+                            bool.should(clause -> clause.term(term -> term
+                                    .field("metadataFilter." + field).value(value)))));
+                    bool.minimumShouldMatch("1");
+                    return bool;
+                })).build();
+    }
+
+    SearchRequest buildDocumentMetadataRequest(int size, String documentId,
+            java.util.Map<String, String> metadataFilters) {
+        return new SearchRequest.Builder().index(RagChunkIndexDefinition.INDEX_ALIAS).size(size)
+                .query(query -> query.bool(bool -> {
+                    bool.filter(filter -> filter.term(term -> term.field("documentProfile").value(true)));
+                    if (documentId != null)
+                        bool.filter(filter -> filter.term(term -> term.field("documentId").value(documentId)));
+                    addMetadataFilters(bool, metadataFilters);
+                    return bool;
+                })).build();
+    }
+
+    private List<DocumentProfileHit> toProfiles(List<Hit<ElasticsearchChunkDocument>> hits) {
+        return hits.stream().filter(hit -> hit.source() != null && hit.source().documentProfile())
+                .map(hit -> new DocumentProfileHit(hit.source().documentId(), hit.source().ingestionId(),
+                        hit.source().fileName(), hit.source().documentSummary(),
+                        hit.source().metadataDescription(),
+                        stringMetadata(hit.source().systemMetadata(), "summary_status"),
+                        stringMetadata(hit.source().systemMetadata(), "summary_coverage"),
+                        hit.score() == null ? 0.0 : hit.score()))
+                .toList();
+    }
+
     SearchRequest buildDocumentProfileRequest(String query, int size) {
+        return buildDocumentProfileRequest(query, size, null);
+    }
+
+    SearchRequest buildDocumentProfileRequest(String query, int size, String documentId) {
+        return buildDocumentProfileRequest(query, size, documentId, java.util.Map.of());
+    }
+
+    SearchRequest buildDocumentProfileRequest(String query, int size, String documentId,
+            java.util.Map<String, String> metadataFilters) {
         return new SearchRequest.Builder()
                 .index(RagChunkIndexDefinition.INDEX_ALIAS)
                 .size(size)
-                .query(q -> q.bool(bool -> bool
-                        .must(must -> must.match(match -> match.field("documentSummary").query(query)))
-                        .filter(filter -> filter.term(term -> term.field("documentProfile").value(true)))))
+                .query(q -> q.bool(bool -> {
+                    bool.filter(filter -> filter.term(term -> term.field("documentProfile").value(true)))
+                            .should(should -> should.match(match -> match.field("documentSummary").query(query)))
+                            .should(should -> should.match(match -> match.field("metadataDescription").query(query)))
+                            .minimumShouldMatch("1");
+                    if (documentId != null)
+                        bool.filter(filter -> filter.term(term -> term.field("documentId").value(documentId)));
+                    addMetadataFilters(bool, metadataFilters);
+                    return bool;
+                }))
                 .build();
     }
 
     private PagedResult<ChunkSearchHit> execute(SearchRequest request, ChunkSearchRequest parameters) {
+        long startedNanos = System.nanoTime();
         try {
             SearchResponse<ElasticsearchChunkDocument> response = client.search(
                     request, ElasticsearchChunkDocument.class);
@@ -69,8 +201,18 @@ public class ElasticsearchChunkSearch {
                     .map(this::toSearchHit)
                     .toList();
             long total = response.hits().total() == null ? items.size() : response.hits().total().value();
+            logger.info("Document chunk search completed: candidateCount={}, totalHits={}, page={}, pageSize={}, "
+                            + "documentScoped={}, metadataFilterCount={}, elapsedMs={}", items.size(), total,
+                    parameters.page(), parameters.size(), parameters.documentId() != null,
+                    parameters.metadataFilters().size(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
             return PagedResult.of(items, parameters.page(), parameters.size(), total);
         } catch (IOException | RuntimeException exception) {
+            logger.error("Document chunk search failed: page={}, pageSize={}, documentScoped={}, "
+                            + "metadataFilterCount={}, exceptionType={}, elapsedMs={}", parameters.page(),
+                    parameters.size(), parameters.documentId() != null, parameters.metadataFilters().size(),
+                    exception.getClass().getSimpleName(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
             throw new ChunkSearchException("Could not search document chunks", exception);
         }
     }
@@ -88,6 +230,14 @@ public class ElasticsearchChunkSearch {
                     if (parameters.documentId() != null) {
                         knn.filter(filter -> filter.term(term -> term.field("documentId")
                                 .value(parameters.documentId())));
+                    }
+                    if (parameters.documentVersion() != null) {
+                        knn.filter(filter -> filter.term(term -> term.field("ingestionId")
+                                .value(parameters.documentVersion())));
+                    }
+                    for (var entry : parameters.metadataFilters().entrySet()) {
+                        knn.filter(filter -> filter.term(term -> term.field("metadataFilter." + entry.getKey())
+                                .value(entry.getValue())));
                     }
                     return knn;
                 })
@@ -109,9 +259,21 @@ public class ElasticsearchChunkSearch {
                                 .field("documentId")
                                 .value(parameters.documentId())));
                     }
+                    if (parameters.documentVersion() != null) {
+                        bool.filter(filter -> filter.term(term -> term.field("ingestionId")
+                                .value(parameters.documentVersion())));
+                    }
+                    addMetadataFilters(bool, parameters.metadataFilters());
                     return bool;
                 }));
         return request.build();
+    }
+
+    private void addMetadataFilters(co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery.Builder bool,
+            java.util.Map<String, String> filters) {
+        if (filters == null) return;
+        filters.forEach((field, value) -> bool.filter(filter -> filter.term(term -> term
+                .field("metadataFilter." + field).value(value))));
     }
 
     private ChunkSearchHit toSearchHit(Hit<ElasticsearchChunkDocument> hit) {
@@ -120,5 +282,10 @@ public class ElasticsearchChunkSearch {
                 chunk.documentId(), chunk.ingestionId(), chunk.fileName(), chunk.documentType(),
                 chunk.chunkIndex(), chunk.content(), chunk.startOffset(), chunk.endOffset(),
                 chunk.sourceReferences(), hit.score() == null ? 0.0 : hit.score());
+    }
+
+    private String stringMetadata(java.util.Map<String, Object> metadata, String key) {
+        Object value = metadata == null ? null : metadata.get(key);
+        return value == null ? null : value.toString();
     }
 }

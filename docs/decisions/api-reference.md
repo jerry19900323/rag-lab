@@ -360,11 +360,65 @@ curl -X POST http://localhost:8080/api/documents/preview \
 
 Parses and chunks a document, generates a short file-level description, records its lifecycle
 in MySQL, and replaces the current document generation in Elasticsearch. A Redis lock prevents
-concurrent indexing of the same logical document. The file-level description is generated from
-representative beginning, middle, and ending excerpts: a configured `DOCUMENT_SUMMARY` model is
-used first, otherwise `ANSWER`, then `CHAT`. If none is configured, the backend stores a short
-extractive sample so uploads still work. A configured summary model failure fails this upload;
-it is not silently ignored. The description is a search locator, not evidence for the final answer.
+concurrent indexing of the same logical document. The document-level summary is generated
+independently of user questions. A configured `DOCUMENT_SUMMARY` model is used first, otherwise
+`ANSWER`, then `CHAT`. Short documents are sent in full within the configured input window. Longer
+documents are divided into ordered text windows, summarized separately, then synthesized while
+retaining section labels. If a model is unavailable or a window fails, a source-derived locator may
+be stored with `FALLBACK` or `PARTIAL` status; it is never labeled as a complete model summary. The
+summary is a search locator, not final-answer evidence. Final answers must use retrieved original
+Chunk text.
+
+After summary generation, the backend makes a separate best-effort Metadata extraction request,
+prioritizing `INFORMATION_EXTRACTION`, then falling back to `DOCUMENT_SUMMARY` → `ANSWER` → `CHAT`.
+It processes bounded windows
+across the entire parsed document, rather than sampling only the beginning, middle, and end.
+Returned source values are checked against the parsed text; unsupported optional values are
+omitted. Missing model text, invalid JSON, or a failed window does not fail ingestion. The persisted
+`coverage_status` is `PARTIAL` when one or more windows fail. Without a configured model, the
+filename is recorded as a `FILE_NAME` title fallback and document type is `UNKNOWN`.
+
+Business Metadata is separate from `document_summary`. It contains optional title/source,
+document type, language codes, topics, keywords, entities and aliases, document subjects, time
+references, applicability, extensible attributes, and extraction coverage. The title source is
+`ORIGINAL`, `GENERATED`, or `FILE_NAME`; uncertain content fields are omitted. The summary remains
+the fluent document locator. Both summary and a separate structured-Metadata description can find
+candidate profiles; neither is sent as final answer evidence. Document-derived claims are
+supported by retrieved original Chunk text.
+
+Summary generation state is stored as `document_summary_status` (`GENERATED`, `PARTIAL`, or
+`FALLBACK`) and `document_summary_coverage` (`FULL`, `PARTIAL`, or `UNKNOWN`). These values report
+input processing coverage, not factual certainty. They are returned as `summaryStatus` and
+`summaryCoverage` by upload and document query APIs. MySQL stores business and system Metadata as
+separate nullable JSON fields. System Metadata comes
+from the ingestion path and includes the document ID, ingestion generation as `document_version`,
+source type, safe source reference, filename, MIME type, ingestion time, and content hash. Existing
+root Elasticsearch fields continue to carry document ID, ingestion generation, filename, parser
+format (`documentType`), hash, and indexed time; `systemMetadata` stores the separated logical
+system view. The business `document_type` is the semantic class, distinct from the parser format.
+V8 adds the business Metadata column, V9 adds the system Metadata column, and V10 adds summary
+state columns. Existing rows remain valid with null state and are searchable. The migrations do not
+backfill or reprocess old documents. Elasticsearch mapping updates are additive; existing
+documents without these fields remain searchable.
+
+The indexed Chunk `content` remains the parsed original text and is used for citations. A separate
+`retrievalText` is built from a short, evidence-based context prefix (title, explicitly identified
+document subject, and current section) plus the original text. Embeddings use `retrievalText`; the
+prefix is also recorded in local Chunk Metadata. Existing chunk boundaries and source references
+are unchanged. Document-wide entities are not copied into each Chunk's local entity list.
+
+To rebuild all indexed content, upload the source again with the same `documentId`. For a summary-only
+refresh, call `POST /api/documents/{documentId}/summary/rebuild`. It regenerates the summary from
+currently indexed original Chunk text and updates only the document profile and SQL summary fields;
+it does not re-embed or rewrite ordinary Chunks. A batch can call this endpoint once per document ID.
+Existing documents need no migration or upload to remain searchable; their summary state is `null`
+until refreshed.
+
+The default exact-filter registry is `title,topics,keywords`. To add dynamic business fields,
+set `RAG_METADATA_FILTERABLE_FIELDS` to a comma-separated list of lower_snake_case keys, for
+example `title,topics,keywords,project_name,system_name`. Unregistered fields remain stored in
+document Metadata but cannot be used as filters. System identifiers such as document IDs,
+ingestion IDs, tenant IDs, and owner IDs are never accepted as model-generated Metadata filters.
 
 ```http
 POST /api/documents/index
@@ -391,6 +445,8 @@ Status: `201 Created`
   "characterCount": 1240,
   "chunkCount": 2,
   "summary": "Project notes describing access approval and staff responsibilities.",
+  "summaryStatus": "GENERATED",
+  "summaryCoverage": "FULL",
   "indexedAt": "2026-11-01T07:30:00Z"
 }
 ```
@@ -398,7 +454,7 @@ Status: `201 Created`
 | Status | Condition | Example `error` |
 | --- | --- | --- |
 | `409` | Another request is indexing the same `documentId`. | `Document ... is already being indexed` |
-| `502` | The configured summary or embedding model failed, or Elasticsearch could not store the chunks and file description. | `Document summary request failed`, `Embedding provider request failed`, or an Elasticsearch error. |
+| `502` | Embedding generation or Elasticsearch persistence failed. Summary model failures are recorded as `PARTIAL`/`FALLBACK` and do not fail ingestion. | `Embedding provider request failed` or an Elasticsearch error. |
 
 ```shell
 curl -X POST http://localhost:8080/api/documents/index \
@@ -436,6 +492,8 @@ Status: `200 OK`
       "characterCount": 9200,
       "chunkCount": 14,
       "summary": "Employee handbook covering access approval and staff responsibilities.",
+      "summaryStatus": "GENERATED",
+      "summaryCoverage": "FULL",
       "currentIngestionId": "ing-5ee39f20",
       "status": "COMPLETED",
       "createdAt": "2026-11-01T07:20:00Z",
@@ -449,9 +507,38 @@ Status: `200 OK`
 }
 ```
 
-Document status values are `PROCESSING`, `COMPLETED`, or `FAILED`. `summary` is available in
-the list and detail responses after a successful new upload; it is `null` for older documents
-until they are uploaded again. The frontend can display it under the filename.
+Document status values are `PROCESSING`, `COMPLETED`, or `FAILED`. `summaryStatus` and
+`summaryCoverage` can be `null` for older records until refreshed. `FALLBACK` and `PARTIAL` mean the
+stored summary has incomplete model coverage and should be treated only as a locator.
+
+### Rebuild a Document Summary
+
+Regenerates the summary from the current indexed original Chunks without replacing their embeddings.
+The operation is safe to repeat and requires a completed ingestion with indexed source text.
+
+```http
+POST /api/documents/{documentId}/summary/rebuild
+Authorization: Bearer <accessToken>
+```
+
+Example response:
+
+```json
+{
+  "documentId": "doc-8b0a9db7",
+  "documentVersion": "ing-5ee39f20",
+  "summary": "Project notes describing access approval and staff responsibilities.",
+  "status": "GENERATED",
+  "coverage": "FULL",
+  "processedWindows": 2,
+  "totalWindows": 2
+}
+```
+
+Each summary window is requested once; failed or incomplete output is logged and handled by the
+existing marked fallback, without repeating the same model request. Summary limits are configurable through `DOCUMENT_SUMMARY_INPUT_WINDOW_CHARACTERS` (default
+`10000`), `DOCUMENT_SUMMARY_OUTPUT_TOKENS` (`1200`), `DOCUMENT_SUMMARY_MAX_OUTPUT_CHARACTERS`
+(`5000`), and `DOCUMENT_SUMMARY_REFERENCE_CHARACTERS` (`500`).
 
 ```shell
 curl 'http://localhost:8080/api/documents?page=0&size=20&document=handbook' \
@@ -1267,8 +1354,8 @@ Use `POST /api/chat/ask` for two conversation flows:
 
 | Page or action | Request | Backend behavior | Frontend display |
 | --- | --- | --- | --- |
-| Ordinary chat, including greetings such as “你好” | Send `question`; explicit `mode: "CHAT"` can be used to rule out document search. | The backend routes to general chat or relevant conversation history. | Show `answer`; `sources` is `[]`. |
-| Question over indexed documents | Send `question`; `mode: "DOCUMENT"` is optional. Do not send `documentId`. | The backend decides whether this question needs documents, history, both, or neither. For a document route, it finds candidate files from their descriptions, selects relevant files, then searches their chunks. | Show `answer` and source cards when document evidence was selected. |
+| Ordinary chat or general knowledge | Send `question`; `mode: "CHAT"` or `"GENERAL"` explicitly skips document search. | The backend may use relevant conversation history but does not search document summaries. | Show `answer`; `sources` is `[]`. |
+| Question over indexed documents | Send `question`; omitted mode lets the backend route automatically, or use `mode: "DOCUMENT"` to require document evidence. Do not send `documentId` unless the user selected a specific file. | For a document route, it searches summaries, selects candidate files, searches their chunks, and checks evidence sufficiency. | Show `answer` and source cards when evidence was selected. |
 | Question about one selected document | Send `question` and that document's `documentId`. | If routed to document search, retrieval is restricted to that document. | Show the answer and selected source cards. |
 
 For model-generated answers, the administrator must have at least one enabled `CHAT` or `ANSWER`
@@ -1276,38 +1363,43 @@ model assignment. When routing selects document evidence, retrieval uses keyword
 adds semantic retrieval when `EMBEDDING` is configured. Both chat endpoints store completed turns in Redis under the
 authenticated user and supplied conversation ID. The frontend sends the current `question`,
 active `conversationId`, and bearer token; it does not send prior messages. Before answering,
-the backend reads the selected conversation's retained turns and asks the configured `ROUTING`
-model to choose `GENERAL`, `HISTORY`, `DOCUMENT`, or `BOTH`. If `ROUTING` is not assigned, the
-selected `ANSWER`/`CHAT` model performs this routing step. A configured `ROUTING` assignment is
-used for every question. `mode: "CHAT"` forbids document search but still permits history.
-The frontend does not choose the route.
+the backend reads recent turns and uses them to resolve references and build a standalone retrieval
+question. It then screens the turns for supplemental history using the resolved question, so a
+relevant entity is not discarded before pronouns are resolved. The original question remains
+unchanged for answer generation. In automatic mode, `GENERAL` and `HISTORY` skip summary search;
+`DOCUMENT` and `BOTH` search summaries. `CHAT` and `GENERAL` modes explicitly skip document search.
+`DOCUMENT` requires document evidence; `HYBRID` may use general knowledge but must distinguish it
+from document facts; `UNCERTAIN` allows a summary lookup to assist routing. A summary hit alone is
+not evidence and does not determine the final answer strategy. If `ROUTING` is not assigned, the
+selected `ANSWER`/`CHAT` model performs these steps. The frontend does not choose the automatic route.
 The router returns a structured decision with `route`, `searchQuery`, `reason`, and optional
-`documentHint`. For document routes, `searchQuery` drives file-level and chunk-level search. When the question
-explicitly names a filename including its extension, `documentHint` checks saved filenames
-using an indexed exact match; a single matching
-document narrows ES to that document ID. An explicit `documentId` supplied by the frontend
-takes precedence. Otherwise, ES searches one summary profile per uploaded file and returns at
-most five candidate files. The routing model reads those file descriptions and chooses up to
-three relevant document IDs with a reason for each decision. Keyword and, when configured,
-vector chunk retrieval run only inside those selected files. File descriptions are never
-treated as answer evidence; the final answer uses accepted chunks.
+`documentHint`. `searchQuery` is rewritten using recent conversation context and drives summary-profile
+search only when the automatic or explicit mode requests document lookup. When the question explicitly names a filename including its
+extension, `documentHint` checks saved filenames
+using an indexed exact match; a single matching document restricts summary-profile search to
+that document ID. An explicit `documentId` supplied by the frontend also restricts profile
+search to that document. Otherwise, ES searches one summary profile per uploaded file and
+returns at most `rag.chat.document-profile-candidates` candidate files. The routing model reads
+those file descriptions and chooses up to `rag.chat.document-selection-limit` relevant document
+IDs with a reason for each decision. Keyword and, when configured, vector chunk retrieval run only
+inside those selected files. If the initial summary search is empty, a bounded wider search using
+the original question may be attempted. If selected files yield partial or insufficient evidence,
+the backend can expand summary candidates and Chunk results within the configured limits. It does
+not search outside an explicitly selected document. File descriptions are
+never treated as answer evidence; the final answer uses accepted chunks.
 
-Older documents without summary profiles can still be found through a fallback chunk search
-when no suitable profile is selected or the selected files yield no accepted passage. Once
-existing files are uploaded again, they gain profiles and use the narrower path. Reupload with
-the same `documentId` replaces the old chunk generation and its profile; deletion removes both.
+Older documents without summary profiles are not eligible for document retrieval until uploaded
+again. Reupload with the same `documentId` replaces the old chunk generation and adds its profile;
+deletion removes both.
 
-For `HISTORY`, the latest context turns and the **exact archived total turn count** are passed
-to the answer model as conversation evidence; ES is not called. A question such as
-“我上边问了几个问题？” can therefore use the total, even when it exceeds the context window.
-For `DOCUMENT`, the backend selects files, searches their chunks, and sends only passages
-accepted by the relevance check.
-For `BOTH`, it selects related turns and searches ES using the router's standalone
-`searchQuery`; the final answer model receives the **original user question**, selected
-history, and accepted document passages. `GENERAL` sends neither history nor document text.
-The answer model is instructed to use prior turns only for conversation facts or references,
-not as proof that a document contains a claim. A failed routing or relevance check
-returns `502` rather than guessing a route or accepting uncertain evidence.
+For `HISTORY`, the latest selected turns and the **exact archived total turn count** are passed
+as conversation context; ES is not called. For `DOCUMENT`, only selected files and passages accepted
+by relevance and evidence checks support factual claims. For `BOTH`, relevant history and accepted
+document passages are supplied together. `GENERAL` does not search the knowledge base. The answer
+model receives the **original user question**; the standalone rewritten query is used for retrieval.
+An evidence assessment reports `SUFFICIENT`, `PARTIAL`, or `INSUFFICIENT`; bounded expansion is
+controlled by configuration. A failed routing, retrieval, relevance, or evidence check returns an
+error rather than being treated as an empty result.
 
 `rag.chat.history-max-turns` in `application.yml` defaults to `10` and can be set through
 `CHAT_HISTORY_MAX_TURNS`. `rag.chat.history-ttl` defaults to `24h` and can be set through
@@ -1317,10 +1409,20 @@ the TTL; failed or interrupted turns are not saved as conversation messages.
 Different conversation IDs have independent histories, even for the same user. The frontend
 should provide New chat and conversation switching controls.
 
-Only questions routed to `DOCUMENT` or `BOTH` search ES. If no passages are accepted, the
-answer model receives no document context and the API returns `sources: []`. The model is instructed not to guess
-private facts such as a person's resume when no document evidence exists. There are no
-hard-coded responses for greetings and assistant-identity questions.
+Document retrieval controls are under `rag.chat`: `document-profile-candidates` defaults to `5`
+(`RAG_DOCUMENT_PROFILE_CANDIDATES`), `document-selection-limit` defaults to `3`
+(`RAG_DOCUMENT_SELECTION_LIMIT`), `retrieval-expansion-enabled` defaults to `true`
+(`RAG_RETRIEVAL_EXPANSION_ENABLED`), and `retrieval-expansion-max` defaults to `1`
+(`RAG_RETRIEVAL_EXPANSION_MAX`). Profile search is capped at 20 candidates and Chunk retrieval at
+10 results per selected document. Expansion adds candidate documents only after evidence review;
+an explicit `documentId` remains the hard search boundary.
+
+In automatic mode, provisional `DOCUMENT`, `BOTH`, or `UNCERTAIN` routes search summaries. Explicit
+`CHAT` and `GENERAL` skip document search; explicit `DOCUMENT` and `HYBRID` search summaries, and
+`UNCERTAIN` allows a lightweight summary lookup. Chunk retrieval stays inside selected summaries
+and an explicitly supplied `documentId`. In strict document mode, if no passages are accepted, the
+answer model receives no document context and the API returns `sources: []` with a no-evidence
+response. `HYBRID` can still provide general analysis but must label it separately from document facts.
 When ES returns candidates, the backend asks the selected chat model to judge each individual
 passages that directly help answer the current question. Passages about a different subject are
 excluded. Each judgment records an accepted/rejected decision and a short reason. Only selected
@@ -1349,13 +1451,13 @@ Content-Type: application/json
 | --- | --- | --- | --- |
 | `question` | Yes | — | Non-blank, at most 2,000 characters after trimming. |
 | `conversationId` | For the conversation UI | Legacy implicit per-user history if omitted | UUID returned by the new-conversation or list endpoint. Must belong to the authenticated user. Pass the same ID for every turn of that conversation. |
-| `mode` | No | `DOCUMENT` | `DOCUMENT` allows automatic routing to document search, history, both, or general chat. `CHAT` prevents document search but still allows history. |
+| `mode` | No | Auto | `CHAT`, `GENERAL`, `DOCUMENT`, `HYBRID`, or `UNCERTAIN`. Omitted means automatic routing. `CHAT` and `GENERAL` skip document search; `DOCUMENT` requires document evidence; `HYBRID` may combine document facts with clearly labeled general analysis; `UNCERTAIN` permits a summary lookup to assist routing. |
 | `documentId` | No | All documents | Exact document ID; at most 200 characters. Used only in `DOCUMENT` mode. |
 | `topK` | No | `5` | Number of passages in `DOCUMENT` mode, `1`–`10`. |
 | `temperature` | No | `0.2` | Sampling value, `0`–`2`. |
-| `maxTokens` | No | `1024` | Maximum answer tokens, `1`–`4096`. |
+| `maxTokens` | No | Omitted | Optional application output budget for the final answer. If omitted, the backend does not send a token-budget field and the provider uses its default. If supplied, the positive value is forwarded without an application-defined maximum. |
 
-Status: `200 OK`. In `CHAT` mode, `sources` is `[]`. In `DOCUMENT` mode, `sources` contains the
+Status: `200 OK`. In `CHAT` or `GENERAL` mode, `sources` is `[]`. In document-backed modes, `sources` contains the
 accepted document passages in citation order. The model is instructed to use relevant document
 facts first, cite their source numbers, and distinguish any general-knowledge answer from document
 content. The model may decide the retrieved candidates do not answer the question; do not present
@@ -1386,11 +1488,9 @@ links, so show source locations as labels unless the frontend has its own viewer
 }
 ```
 
-When a document route finds no passages, the backend still calls the selected
-answer model for a general response and returns `sources: []`. The prompt tells the model to
-avoid claiming document support and to say when it does not know. Prompt instructions reduce
-unsupported claims but cannot guarantee factual accuracy. Retrieval or provider errors return
-an error rather than silently falling back. Handle failures as follows:
+When a document route has no accepted passages, the backend does not call the answer model.
+It returns a fixed no-evidence response with `sources: []`, preventing a general-knowledge guess
+from being presented as a document-based answer. Retrieval or provider errors return an error. Handle failures as follows:
 
 | Status | Meaning | Frontend action |
 | --- | --- | --- |
@@ -1436,26 +1536,51 @@ for the main conversation UI. The existing synchronous endpoint remains availabl
 that need one JSON response.
 
 The stream sends named SSE events in execution order. `status` events describe completed
-decisions or the step now running; document-only steps are omitted for other routes:
+decisions or the step now running. Automatic `GENERAL`/`HISTORY` and explicit `CHAT`/`GENERAL`
+skip summary search. `DOCUMENT`, `BOTH`, `UNCERTAIN`, and explicit `DOCUMENT`/`HYBRID` may search
+summaries; summary hits are candidates only and do not decide the final answer strategy:
 
 | Event | Example `data` JSON | Frontend behavior |
 | --- | --- | --- |
 | `status` | `{"step":"started","message":"Preparing question"}` | Show immediate progress and keep this event's `requestId` for diagnostics. |
+| `status` | `{"step":"selecting_answer_model","message":"Resolving the answer model"}` | Show that the backend is resolving a model for this turn. |
+| `status` | `{"step":"answer_model_selected","purpose":"CHAT","provider":"CLOUDFLARE","modelId":"..."}` | Show the selected model purpose/provider/ID; credentials are not included. |
+| `status` | `{"step":"history_loading","message":"Loading recent conversation history"}` | Show history access is in progress before it completes. |
 | `status` | `{"step":"history_loaded","message":"Loaded conversation history","turnCount":2,"totalTurns":12}` | Show context-window count and total completed turns. |
-| `status` | `{"step":"routing","message":"Choosing evidence sources"}` | Show that source selection is running. |
-| `status` | `{"step":"route_selected","message":"Selected evidence sources","route":"BOTH","routingModelPurpose":"ROUTING","reason":"Needs prior subject and document facts","searchQuery":"李二龙有哪些项目？"}` | Show the route, router's reason, and actual retrieval query. |
-| `status` | `{"step":"history_selected","message":"Selected relevant history","turnCount":1,"decisions":[{"question":"李二龙是谁？","answer":"李二龙是一名 Java 工程师。","accepted":true,"reason":"Resolves the subject"}]}` | Present only for `HISTORY` or `BOTH`; shows prior turns considered, a bounded answer excerpt, whether each turn was selected, and why. |
+| `status` | `{"step":"routing_model_resolving","message":"Resolving the routing model"}` | Show model-assignment resolution before the route call starts. |
+| `status` | `{"step":"routing_model_selected","purpose":"ROUTING","provider":"CLOUDFLARE","modelId":"..."}` | Show which model will perform route classification and query rewriting. |
+| `status` | `{"step":"routing","message":"Resolving references from recent conversation and preparing a standalone question"}` | Show reference resolution and query rewriting using bounded recent history. |
+| `status` | `{"step":"route_decided","provisionalRoute":"UNCERTAIN","reason":"Specific entity facts may come from uploaded material","hasRetrievalQuery":true,"retrievalQueryLength":18}` | Show the routing model's initial decision and short reason. The query text is not emitted in this event. |
+| `status` | `{"step":"history_assessing","message":"Selecting supplemental history relevant to the resolved question","turnCount":2}` | Show that history is filtered after the query is resolved. |
+| `status` | `{"step":"history_selected","message":"Selected relevant history","turnCount":1,"decisions":[...]}` | Show which turns were kept or discarded. |
+| `status` | `{"step":"metadata_filters","message":"Validated document metadata filters","proposedCount":1,"appliedFields":["project_name"],"rejectedFields":[]}` | Show which business Metadata fields the backend accepted. Values are omitted because Metadata can contain sensitive information. Unregistered model-proposed fields are discarded. |
 | `status` | `{"step":"document_filter","message":"Checked document titles","hint":"resume.pdf","matchCount":1,"applied":true}` | Present when the router identifies an explicit filename; shows whether ES was narrowed. `matchCount` is capped at 2 because only uniqueness matters. |
-| `status` | `{"step":"document_profiles","message":"Found candidate documents","candidateCount":2,"candidates":[{"documentId":"resume","fileName":"resume.pdf","summary":"Java resume...","score":2.1}]}` | Show file-level matches from the summary index. Skipped when an exact document ID is already known. |
-| `status` | `{"step":"document_selection","message":"Selected documents from summaries","selectedCount":1,"fallback":false,"decisions":[{"documentId":"resume","fileName":"resume.pdf","accepted":true,"reason":"Matches the requested person"}]}` | Show which files the routing model chose and why. `fallback: true` means the backend will search chunks across the index for older or unmatched files. |
-| `status` | `{"step":"searching","message":"Searching documents","query":"李二龙做过什么？","documentScope":["resume"]}` | Show the actual chunk query and selected document IDs. An empty scope means the legacy fallback search. |
+| `status` | `{"step":"document_filter_started","message":"Checking an explicitly named filename"}` | Show the exact-filename database lookup is in progress. |
+| `status` | `{"step":"retrieval_plan","provisionalRoute":"UNCERTAIN","summarySearchEnabled":true,"reason":"DOCUMENT_LOOKUP_REQUIRED_BY_ROUTE_OR_MODE","mode":"AUTO","explicitDocumentScope":false}` | Shows why document-summary search will run or be skipped. This is the key event for diagnosing a request that did not enter RAG. |
+| `status` | `{"step":"document_profile_search_started","queryLength":18,"candidateLimit":5,"documentScoped":false,"metadataFilterFields":[]}` | Shows summary-search inputs without exposing the query or metadata values. |
+| `status` | `{"step":"document_profiles","message":"Found candidate documents","candidateCount":2,"candidates":[{"documentId":"resume","fileName":"resume.pdf","summary":"Java resume...","score":2.1}]}` | Show file-level matches from the summary index. It runs only when automatic routing or explicit mode requests document lookup. An explicit document ID restricts the search to that file. |
+| `status` | `{"step":"document_selection_started","candidateCount":2}` | Show that the backend is asking the model to assess summary candidates. |
+| `status` | `{"step":"document_profiles_expanded","candidateCount":8,"limit":10}` | Show the bounded wider summary search when the first summary search is empty or evidence later needs expansion. |
+| `status` | `{"step":"document_profile_expansion_started","limit":10,"expansionCount":1}` | Show that the bounded summary retry has started. |
+| `status` | `{"step":"document_selection","message":"Selected documents from summaries","selectedCount":1,"fallback":false,"decisions":[{"documentId":"resume","fileName":"resume.pdf","accepted":true,"reason":"Summary matches the requested topic"}]}` | Show which files the routing model chose and why. If no candidate remains after the bounded search, Chunk search is skipped. |
+| `status` | `{"step":"document_selection_expanded","selectedCount":2,"documentScope":["resume","projects"]}` | Show the updated document scope after evidence-based candidate expansion. |
+| `status` | `{"step":"searching","message":"Searching documents","query":"李二龙做过什么？","documentScope":["resume"]}` | Show the actual chunk query and selected document IDs. An empty scope means no chunk search will run. |
 | `status` | `{"step":"retrieved","message":"Found document candidates","candidateCount":5,"candidates":[{"documentId":"resume","fileName":"resume.pdf","chunkIndex":2,"score":0.87,"contentPreview":"Worked on Java payment services..."}]}` | Show chunk candidates before relevance filtering. `contentPreview` is limited to 500 characters; `evidence_selected` later gives each candidate's decision and reason. |
-| `status` | `{"step":"document_fallback","message":"No selected document passage answered the question; checking remaining chunks","reason":"Selected document summaries did not yield accepted evidence"}` | Present only when a scoped search found no accepted passage; the backend then checks the broader chunk index. |
+| `status` | `{"step":"evidence_assessing","candidateCount":5}` | Show that retrieved passages are being checked for support. |
+| `status` | `{"step":"evidence_assessed","candidateCount":5,"acceptedCount":2,"sufficiency":"PARTIAL","expansionCount":0}` | Show whether accepted passages cover all requested factual parts. |
+| `status` | `{"step":"retrieval_expansion","reason":"PARTIAL","expansionCount":1,"documentScope":["resume"]}` | Show a bounded retry when evidence is partial or insufficient; scope remains within selected documents. |
+| `status` | `{"step":"chunk_search_expansion_started","candidateLimit":10,"documentScope":["resume"]}` | Show the expanded Chunk search is running. |
+| `status` | `{"step":"evidence_reassessing","candidateCount":8}` | Show that expanded passages are being checked again. |
+| `status` | `{"step":"evidence_reassessed","sufficiency":"SUFFICIENT","expansionCount":1}` | Show the result after expanded candidates are checked again. |
 | `status` | `{"step":"evidence_selected","message":"Selected document evidence","sourceCount":1,"decisions":[{"documentId":"resume","fileName":"resume.pdf","chunkIndex":2,"accepted":true,"reason":"Contains the requested experience"}]}` | Show each candidate's accepted/rejected decision and reason. |
+| `status` | `{"step":"route_selected","message":"Selected final answer sources","route":"DOCUMENT","mode":"AUTO","evidenceStatus":"SUFFICIENT","searchQuery":"standalone retrieval question"}` | Show the final evidence-source route after evidence assessment. `mode` is the explicit answer mode or `AUTO`. |
 | `sources` | `[{"documentId":"...","fileName":"resume.pdf", ...}]` | Render only accepted document passages; an empty array means no document evidence was used. |
 | `status` | `{"step":"generating","message":"Generating answer","sourceCount":2}` | Switch the indicator to answer generation. |
 | `token` | `{"text":"李二龙"}` | Append `text` to the visible answer as it arrives. Do not replace prior text. |
+| `status` | `{"step":"answer_withheld","message":"No relevant document evidence was found; the answer will not be guessed"}` | Show this when a document question has no accepted passages. The backend sends a fixed no-evidence response and does not call the answer model. |
 | `status` | `{"step":"answer_generated","message":"Answer generated","answerLength":128}` | Model generation finished; `durationMs` on this event measures generation time. |
+| `status` | `{"step":"saving_conversation","message":"Saving the completed turn to conversation history"}` | Show the completed answer is being saved for later turns. |
+| `status` | `{"step":"conversation_saved","message":"Conversation turn saved"}` | Show conversation history persistence succeeded. |
 | `done` | `{}` | Mark the turn complete and stop the loading indicator. |
 | `error` | `{"message":"..."}` | Stop loading, preserve any partial answer, and offer Retry. This may occur after HTTP 200 because the stream has already started. |
 
@@ -1467,14 +1592,38 @@ billing metric. `done` means the answer and trace have both been saved.
 After file selection, chunk retrieval runs ES keyword matching and, when `EMBEDDING` is configured,
 also runs vector similarity search. It merges both ranked lists, removes duplicate chunks, and
 returns a bounded set of candidates for relevance checking; the final `sources` list contains
-at most `topK` accepted passages. Vector-only hits with ES score below `0.8` are discarded
+at most `topK` accepted passages. The relevance check receives summaries of the selected files
+as context, so it can recognize a passage that describes a selected subject without repeating
+its name; it still rejects passages that clearly concern a conflicting entity or cannot help
+answer the question. Vector-only hits with ES score below `0.8` are discarded
 for answer generation; this is a conservative heuristic on the index's default cosine score,
 not a guarantee that higher-scoring passages answer the question. Keyword matching can find exact names even when semantic
 similarity ranks them poorly. The keyword query is ES `match`, so it is tokenized full-text
 matching, not a byte-for-byte exact filter. Without `EMBEDDING`, the keyword results are used
 alone. Retrieval failures produce `error`; they are not treated as zero matches.
-The `sources` event contains only passages accepted by the relevance check. A `GENERAL` or
-`HISTORY` route skips all file-level and chunk-level retrieval statuses.
+The `sources` event contains only passages accepted by the relevance check. Automatic `GENERAL`
+or `HISTORY`, and explicit `CHAT` or `GENERAL`, skip file-level and chunk-level retrieval statuses.
+
+### Backend console logs and trace diagnostics
+
+The backend writes chat progress to both the application console and a rolling log file. By
+default, the file is `<application working directory>/logs/rag-lab.log`; set `RAG_LOG_FILE` to
+choose another path. The default rotation limit is 10 MB per file, seven archived files, and 100 MB
+total (`RAG_LOG_MAX_FILE_SIZE`, `RAG_LOG_MAX_HISTORY`, `RAG_LOG_TOTAL_SIZE_CAP`). The `logs/`
+directory is ignored by Git. The active `requestId` is also attached to downstream model and
+Elasticsearch log lines, so a request can be followed across layers. Each progress line includes
+`requestId`, step, elapsed and stage duration, provisional/final route, route reason, the
+summary-search decision and its reason, history counts, summary/Chunk counts, candidate document
+IDs, candidate acceptance/rejection reasons, selected Chunk references, evidence status, and
+expansion count. Model-call logs include provider/model, operation, HTTP status or exception type,
+root exception type, result counts, and elapsed time. Failure logs include the last active step and
+time spent in that step as `stageDurationMs`, so an error such as
+`History check failed` can be tied to the model call that failed. The same request ID is present in
+the SSE events and saved trace.
+
+Logs omit question text, conversation contents, document summaries, Chunk text, credentials, and
+API keys. The SSE `requestId` matches the console lines and saved trace. Token usage is not logged
+because current routing and assessment calls do not consistently expose usage metadata.
 
 Because the endpoint is a **POST with bearer authorization**, use `fetch()` and parse its
 response body as SSE. Browser `EventSource` cannot directly send this JSON POST request. Decode
@@ -1576,6 +1725,13 @@ Authorization: Bearer <accessToken>
 | `documentId` | No | All documents | Pass the selected document's exact ID for within-document search; at most 200 characters after trimming. An empty value behaves like omission. |
 | `page` | No | `0` | Zero-based page index, non-negative. Start at `0`, not `1`. |
 | `size` | No | `20` | Number of hits per page, from `1` to `100`. The requested page must fit within the first 10,000 results: `(page + 1) * size <= 10000`. |
+| `filter.<field>` | No | None | Optional exact business Metadata filter, e.g. `filter.project_name=Ledger`. Only keys configured in `RAG_METADATA_FILTERABLE_FIELDS` are applied. Filters combine with document and embedding-model constraints. |
+
+For example, `GET /api/search?query=idempotency&filter.system_name=Payment%20Gateway` applies an
+exact `system_name` filter when that field is registered in `RAG_METADATA_FILTERABLE_FIELDS`.
+Unknown filter keys are ignored and never become ES mappings. With no business filter, keyword
+and vector search keep their existing behavior. A filter narrows the candidate set; it does not
+guarantee that Top-K contains every related passage.
 
 Example frontend request using the token returned by `POST /api/auth/login`:
 
