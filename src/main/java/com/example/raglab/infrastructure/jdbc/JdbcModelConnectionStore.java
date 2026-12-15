@@ -3,6 +3,7 @@ package com.example.raglab.infrastructure.jdbc;
 import com.example.raglab.application.ModelAssignment;
 import com.example.raglab.application.ModelConnection;
 import com.example.raglab.application.ModelConnectionStore;
+import com.example.raglab.application.ManagementConflictException;
 import com.example.raglab.application.ModelProvider;
 import com.example.raglab.application.ModelPurpose;
 import java.sql.ResultSet;
@@ -55,11 +56,15 @@ public class JdbcModelConnectionStore implements ModelConnectionStore {
     @Override
     @Transactional
     public void deleteConnection(String id) {
-        jdbc.update("""
-                UPDATE rag_model_assignments
-                SET connection_id = NULL, model_id = NULL, updated_at = ?
-                WHERE connection_id = ?
-                """, Timestamp.from(Instant.now()), id);
+        jdbc.queryForList("SELECT connection_id FROM rag_model_connections WHERE connection_id = ? FOR UPDATE",
+                String.class, id);
+        var purposes = jdbc.queryForList("SELECT usage_type FROM rag_model_assignments "
+                + "WHERE connection_id = ? ORDER BY usage_type", String.class, id);
+        if (!purposes.isEmpty()) {
+            throw new ManagementConflictException(
+                    "This model connection is still assigned to " + String.join(", ", purposes)
+                    + ". Unassign or reassign these purposes before deleting the connection.");
+        }
         jdbc.update("DELETE FROM rag_model_connections WHERE connection_id = ?", id);
     }
 

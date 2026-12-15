@@ -32,7 +32,8 @@ public class AuthenticationService {
                 .orElse(null);
         String passwordHash = user == null ? DUMMY_PASSWORD_HASH : user.passwordHash();
         boolean passwordMatches = password != null && passwordEncoder.matches(password, passwordHash);
-        if (user == null || !user.isActive() || !passwordMatches) {
+        if (user == null || !user.isActive() || !"INTERNAL".equals(user.accountSource())
+                || !passwordMatches) {
             throw new InvalidCredentialsException();
         }
         AuthSessionService.Session session = sessionService.create(user);
@@ -40,6 +41,7 @@ public class AuthenticationService {
                 session.token(),
                 "Bearer",
                 session.expiresInSeconds(),
-                new LoginResult.UserProfile(user.userId(), user.username(), user.displayName(), user.role()));
+                new LoginResult.UserProfile(user.userId(), user.username(), user.displayName(),
+                        user.role(), user.departmentId()));
     }
 }

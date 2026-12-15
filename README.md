@@ -20,7 +20,7 @@ TXT, Markdown, PDF, DOCX, PPTX, XLSX, or HTML -> Validate -> Parse -> Normalize 
 - Rejects encrypted PDFs and explains when an image-only PDF requires OCR.
 - Removes the optional UTF-8 byte order mark.
 - Normalizes Windows and legacy Mac line endings to `LF`.
-- Rejects empty documents, unsupported extensions, and uploads larger than 5 MB.
+- Rejects empty documents, unsupported extensions, and uploads larger than 50 MB.
 - Removes path information from uploaded filenames before returning metadata.
 
 ### Stable Chunking
@@ -182,7 +182,7 @@ Content-Type: application/json
 
 Set `ADMIN_PASSWORD` outside the repository to create the initial administrator on startup.
 `ADMIN_USERNAME` defaults to `admin`, while `CAPTCHA_TTL` and `AUTH_SESSION_TTL` default to
-two minutes and eight hours. Captchas are one-time values and login sessions are stored in Redis.
+two minutes and twelve hours. Captchas are one-time values and login sessions are stored in Redis.
 
 Use the returned access token for protected APIs:
 
@@ -247,10 +247,45 @@ is unavailable.
 For interactive chat, `POST /api/chat/ask/stream` emits SSE progress, selected sources, and
 model tokens; the original `/api/chat/ask` remains a synchronous JSON endpoint. RAG retrieval
 merges keyword and vector results when an embedding model is configured.
+
+Answer-time vector filtering uses the raw Elasticsearch hit score and defaults to `0.8`. An
+experimental low-score candidate fallback is disabled by default. To enable it for `DIRECT` answer
+mode only, edit `src/main/resources/application.yml`:
+
+```yaml
+rag:
+  retrieval:
+    vector:
+      min-score: 0.8
+      fallback:
+        enabled: true
+        min-score: 0.75
+        top-k: 3
+```
+
+Recovery is considered only when normal retrieval has no candidates, keyword search completed with
+no hits, query embedding succeeded, and a successful vector channel returned candidates between the
+fallback and normal thresholds. It reuses the current request's authorized, current-version Chunk
+results and adds no Elasticsearch, embedding, or evidence-review call. Recovered passages are marked
+`VECTOR_FALLBACK` and presented to the answer model as unverified candidates. Set
+`rag.retrieval.vector.fallback.enabled` back to `false` to disable and return to the default behavior.
+Restart the backend after changing the YAML setting. The score interval is
+`fallback-min-score <= raw ES score < normal min-score`; threshold values must be finite and within
+`[0.0, 1.0]`, the fallback threshold cannot exceed the normal threshold, and `top-k` is limited to
+1 through 10. The application also caps recovery at the existing final candidate limit.
+
+The fallback values `0.75` and `3` are experimental starting points and need business validation.
+See [Retrieval observability and vector fallback](docs/decisions/api-reference.md#retrieval-observability-event-contract)
+for the `vector_fallback` trace schema, reason codes, and examples.
+
 The frontend starts a conversation with `POST /api/chat/conversations`, then sends its
 `conversationId` with each `/api/chat/ask` or `/api/chat/ask/stream` request. It can list
 conversations, read retained turns, and delete a conversation through the chat API. The backend
-uses the latest 10 completed turns per conversation as model context by default. Configure
+offers `GET /api/chat/conversations/page` for a recent-first paged sidebar with first-question
+titles and latest-question previews. `GET /api/chat/conversations/{id}/messages/page?order=newest`
+loads recent messages first; the original list and oldest-first message responses remain available.
+The existing 24-hour inactivity lifetime is unchanged. The backend uses the latest 10
+completed turns per conversation as model context by default. Configure
 `CHAT_HISTORY_MAX_TURNS` and `CHAT_HISTORY_TTL` in the backend environment; the frontend does
 not send previous messages. Requests without `conversationId` retain the legacy implicit
 per-user history for compatibility.

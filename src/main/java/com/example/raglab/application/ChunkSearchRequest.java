@@ -2,15 +2,26 @@ package com.example.raglab.application;
 
 /** Validated keyword search parameters. */
 public record ChunkSearchRequest(String query, String documentId, String documentVersion, int page, int size,
-        java.util.Map<String, String> metadataFilters) {
+        java.util.Map<String, String> metadataFilters, java.util.List<String> scopeIds,
+        java.util.Map<String, String> scopeVersions) {
+
+    public ChunkSearchRequest(String query, String documentId, String documentVersion, int page, int size,
+            java.util.Map<String, String> metadataFilters, java.util.List<String> scopeIds) {
+        this(query, documentId, documentVersion, page, size, metadataFilters, scopeIds, null);
+    }
+
+    public ChunkSearchRequest(String query, String documentId, String documentVersion, int page, int size,
+            java.util.Map<String, String> metadataFilters) {
+        this(query, documentId, documentVersion, page, size, metadataFilters, null, null);
+    }
 
     public ChunkSearchRequest(String query, String documentId, int page, int size) {
-        this(query, documentId, null, page, size, java.util.Map.of());
+        this(query, documentId, null, page, size, java.util.Map.of(), null, null);
     }
 
     public ChunkSearchRequest(String query, String documentId, int page, int size,
             java.util.Map<String, String> metadataFilters) {
-        this(query, documentId, null, page, size, metadataFilters);
+        this(query, documentId, null, page, size, metadataFilters, null, null);
     }
 
     public ChunkSearchRequest {
@@ -22,6 +33,8 @@ public record ChunkSearchRequest(String query, String documentId, String documen
             throw new IllegalArgumentException("query must not exceed 500 characters");
         }
         metadataFilters = metadataFilters == null ? java.util.Map.of() : java.util.Map.copyOf(metadataFilters);
+        scopeIds = scopeIds == null ? null : java.util.List.copyOf(scopeIds);
+        scopeVersions = scopeVersions == null ? null : java.util.Map.copyOf(scopeVersions);
         if (documentVersion != null) {
             documentVersion = documentVersion.trim();
             if (documentVersion.isEmpty()) documentVersion = null;

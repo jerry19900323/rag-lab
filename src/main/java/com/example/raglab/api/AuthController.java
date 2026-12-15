@@ -6,6 +6,7 @@ import com.example.raglab.application.CaptchaService;
 import com.example.raglab.application.LoginResult;
 import com.example.raglab.application.AuthSessionService;
 import com.example.raglab.application.AuthUser;
+import com.example.raglab.application.AccountPasswordService;
 import com.example.raglab.infrastructure.auth.BearerAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -26,14 +27,17 @@ public class AuthController {
     private final CaptchaService captchaService;
     private final AuthenticationService authenticationService;
     private final AuthSessionService sessionService;
+    private final AccountPasswordService accountPasswords;
 
     public AuthController(
             CaptchaService captchaService,
             AuthenticationService authenticationService,
-            AuthSessionService sessionService) {
+            AuthSessionService sessionService,
+            AccountPasswordService accountPasswords) {
         this.captchaService = captchaService;
         this.authenticationService = authenticationService;
         this.sessionService = sessionService;
+        this.accountPasswords = accountPasswords;
     }
 
     @GetMapping("/captcha")
@@ -50,7 +54,8 @@ public class AuthController {
     @GetMapping("/me")
     public LoginResult.UserProfile currentUser(HttpServletRequest request) {
         AuthUser user = (AuthUser) request.getAttribute(BearerAuthenticationFilter.USER_ATTRIBUTE);
-        return new LoginResult.UserProfile(user.userId(), user.username(), user.displayName(), user.role());
+        return new LoginResult.UserProfile(user.userId(), user.username(), user.displayName(),
+                user.role(), user.departmentId());
     }
 
     @PostMapping("/logout")
@@ -59,10 +64,20 @@ public class AuthController {
         sessionService.delete((String) request.getAttribute(BearerAuthenticationFilter.TOKEN_ATTRIBUTE));
     }
 
+    @PostMapping("/password/change")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@RequestBody PasswordChangeRequest body, HttpServletRequest request) {
+        AuthUser user = (AuthUser) request.getAttribute(BearerAuthenticationFilter.USER_ATTRIBUTE);
+        if (user == null) throw new IllegalStateException("Authenticated user is required");
+        accountPasswords.change(user.userId(), body.currentPassword(), body.newPassword());
+    }
+
     public record LoginRequest(
             @NotBlank String username,
             @NotBlank String password,
             @NotBlank String captchaId,
             @NotBlank String captchaCode) {
     }
+
+    public record PasswordChangeRequest(String currentPassword, String newPassword) {}
 }

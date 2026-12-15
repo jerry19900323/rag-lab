@@ -59,7 +59,16 @@ public class ChatTraceService {
     }
 
     public record Trace(String requestId, String question, String status, String startedAt,
-            String finishedAt, List<Map<String, Object>> steps, String error) {
-        public Trace { steps = List.copyOf(steps); }
+            String finishedAt, List<Map<String, Object>> steps, String error,
+            List<String> accessDocumentIds, Boolean provenanceKnown) {
+        public Trace(String requestId, String question, String status, String startedAt,
+                String finishedAt, List<Map<String, Object>> steps, String error) {
+            this(requestId, question, status, startedAt, finishedAt, steps, error, List.of(), false);
+        }
+        public Trace {
+            steps = List.copyOf(steps);
+            accessDocumentIds = accessDocumentIds == null ? List.of() : List.copyOf(accessDocumentIds);
+            provenanceKnown = Boolean.TRUE.equals(provenanceKnown);
+        }
     }
 }

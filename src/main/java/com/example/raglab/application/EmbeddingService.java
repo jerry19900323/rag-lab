@@ -2,13 +2,21 @@ package com.example.raglab.application;
 
 import java.time.Duration;
 import java.net.URI;
+import java.net.ConnectException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 import javax.net.ssl.SSLHandshakeException;
+import javax.net.ssl.SSLPeerUnverifiedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.stereotype.Service;
@@ -18,15 +26,26 @@ import org.springframework.web.client.RestClient;
 @Service
 public class EmbeddingService {
     private static final Logger logger = LoggerFactory.getLogger(EmbeddingService.class);
+    /** Embedding 请求是无状态推理；只对明确的临时故障额外尝试一次。 */
+    private static final int MAX_RETRIES = 1;
 
     private final ModelSelectionResolver resolver;
     private final RestClient client;
 
+    @Autowired
     public EmbeddingService(ModelSelectionResolver resolver) {
+        this(resolver, createClient());
+    }
+
+    EmbeddingService(ModelSelectionResolver resolver, RestClient client) {
         this.resolver = resolver;
+        this.client = client;
+    }
+
+    private static RestClient createClient() {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
         factory.setReadTimeout(Duration.ofSeconds(30));
-        this.client = RestClient.builder().requestFactory(factory).build();
+        return RestClient.builder().requestFactory(factory).build();
     }
 
     public boolean configured() { return resolver.resolve(ModelPurpose.EMBEDDING).isPresent(); }
@@ -37,19 +56,35 @@ public class EmbeddingService {
     }
 
     public List<Float> embed(String text) {
+        return embed(text, false);
+    }
+
+    /** 文档入库时对临时网络故障执行有界恢复；查询侧继续使用原单次请求语义。 */
+    public List<Float> embedForIndexing(String text) {
+        return embed(text, true);
+    }
+
+    /** Resolve the embedding binding once for one document generation and reuse the snapshot for every chunk. */
+    public IndexingSession openIndexingSession() {
+        ResolvedModel model = resolveOptionalModel().orElse(null);
+        return new ResolvedIndexingSession(model);
+    }
+
+    /** 单次检索会话解析一次绑定；查询侧保持原有不重试语义。 */
+    public SearchSession openSearchSession() {
+        ResolvedModel model = resolveOptionalModel().orElse(null);
+        return new ResolvedSearchSession(model);
+    }
+
+    private List<Float> embed(String text, boolean retryTransientFailures) {
         long resolutionStarted = System.nanoTime();
-        ResolvedModel model;
-        try {
-            model = resolver.resolve(ModelPurpose.EMBEDDING)
-                    .orElseThrow(() -> new EmbeddingException("No EMBEDDING model is configured"));
-        } catch (RuntimeException exception) {
-            logger.warn("Embedding model resolution failed: requestId={}, analysisId={}, usage=EMBEDDING, "
-                            + "stage=MODEL_RESOLUTION, elapsedMs={}, failureCode={}, exceptionTypes={}",
-                    MDC.get("requestId"), MDC.get("analysisId"), elapsedMs(resolutionStarted),
-                    failureCode(exception), exceptionTypes(exception));
-            throw exception;
-        }
-        long resolutionElapsedMs = elapsedMs(resolutionStarted);
+        ResolvedModel model = resolveOptionalModel()
+                .orElseThrow(() -> new EmbeddingException("No EMBEDDING model is configured"));
+        return embed(text, retryTransientFailures, model, elapsedMs(resolutionStarted));
+    }
+
+    private List<Float> embed(String text, boolean retryTransientFailures, ResolvedModel model,
+            long resolutionElapsedMs) {
         if (text == null || text.isBlank()) throw new IllegalArgumentException("Embedding text is required");
         if (model.provider() != ModelProvider.CLOUDFLARE && model.provider() != ModelProvider.OPENAI
                 && model.provider() != ModelProvider.DASHSCOPE) {
@@ -65,28 +100,41 @@ public class EmbeddingService {
         }
         String endpoint = base + "/embeddings";
         String endpointHost = endpointHost(endpoint);
-        long requestStarted = System.nanoTime();
-        logger.info("Embedding request started: requestId={}, analysisId={}, usage=EMBEDDING, provider={}, "
-                        + "modelId={}, endpointHost={}, inputCharacters={}, modelResolutionMs={}, "
-                        + "applicationAttempt=1, proxyConfigured={}, systemProxyDiscoveryEnabled={}, "
-                        + "explicitTrustStoreConfigured={}",
-                MDC.get("requestId"), MDC.get("analysisId"), model.provider(), model.modelId(), endpointHost,
-                text.length(), resolutionElapsedMs, proxyConfigured(), systemProxyDiscoveryEnabled(),
-                explicitTrustStoreConfigured());
         Map<?, ?> response;
-        try {
-            response = client.post().uri(endpoint)
-                    .headers(headers -> headers.setBearerAuth(model.apiKey()))
-                    .body(Map.of("model", model.modelId(), "input", text))
-                    .retrieve().body(Map.class);
-        } catch (RuntimeException exception) {
-            logger.warn("Embedding request failed: requestId={}, analysisId={}, usage=EMBEDDING, provider={}, "
-                            + "modelId={}, endpointHost={}, stage=HTTP_REQUEST, elapsedMs={}, "
-                            + "failureCode={}, exceptionTypes={}, httpStatus={}",
+        long requestStarted = System.nanoTime();
+        int applicationAttempt = 0;
+        while (true) {
+            applicationAttempt++;
+            long attemptStarted = System.nanoTime();
+            logger.info("Embedding request started: requestId={}, analysisId={}, usage=EMBEDDING, provider={}, "
+                            + "modelId={}, endpointHost={}, inputCharacters={}, modelResolutionMs={}, "
+                            + "applicationAttempt={}, maxAttempts={}, proxyConfigured={}, "
+                            + "systemProxyDiscoveryEnabled={}, explicitTrustStoreConfigured={}",
                     MDC.get("requestId"), MDC.get("analysisId"), model.provider(), model.modelId(), endpointHost,
-                    elapsedMs(requestStarted), failureCode(exception), exceptionTypes(exception), httpStatus(exception));
-            if (exception instanceof EmbeddingException embeddingException) throw embeddingException;
-            throw new EmbeddingException("Embedding provider request failed", exception);
+                    text.length(), resolutionElapsedMs, applicationAttempt, MAX_RETRIES + 1, proxyConfigured(),
+                    systemProxyDiscoveryEnabled(), explicitTrustStoreConfigured());
+            try {
+                response = client.post().uri(endpoint)
+                        .headers(headers -> headers.setBearerAuth(model.apiKey()))
+                        .body(Map.of("model", model.modelId(), "input", text))
+                        .retrieve().body(Map.class);
+                break;
+            } catch (RuntimeException exception) {
+                boolean retryable = retryTransientFailures && applicationAttempt <= MAX_RETRIES
+                        && isRetryable(exception)
+                        && !Thread.currentThread().isInterrupted();
+                logger.warn("Embedding request failed: requestId={}, analysisId={}, usage=EMBEDDING, provider={}, "
+                                + "modelId={}, endpointHost={}, stage=HTTP_REQUEST, attempt={}, elapsedMs={}, "
+                                + "totalElapsedMs={}, failureCode={}, exceptionTypes={}, httpStatus={}, retry={}",
+                        MDC.get("requestId"), MDC.get("analysisId"), model.provider(), model.modelId(), endpointHost,
+                        applicationAttempt, elapsedMs(attemptStarted), elapsedMs(requestStarted),
+                        failureCode(exception), exceptionTypes(exception), httpStatus(exception), retryable);
+                if (!retryable) {
+                    if (exception instanceof EmbeddingException embeddingException) throw embeddingException;
+                    throw new EmbeddingException("Embedding provider request failed", exception);
+                }
+                sleepBeforeRetry(applicationAttempt, requestStarted);
+            }
         }
         long roundTripElapsedMs = elapsedMs(requestStarted);
         long validationStarted = System.nanoTime();
@@ -131,8 +179,119 @@ public class EmbeddingService {
         }
     }
 
+    private java.util.Optional<ResolvedModel> resolveOptionalModel() {
+        long started = System.nanoTime();
+        try {
+            return resolver.resolve(ModelPurpose.EMBEDDING);
+        } catch (RuntimeException exception) {
+            logger.warn("Embedding model resolution failed: requestId={}, analysisId={}, usage=EMBEDDING, "
+                            + "stage=MODEL_RESOLUTION, elapsedMs={}, failureCode={}, exceptionTypes={}",
+                    MDC.get("requestId"), MDC.get("analysisId"), elapsedMs(started),
+                    failureCode(exception), exceptionTypes(exception));
+            throw exception;
+        }
+    }
+
+    private static String modelKey(ResolvedModel model) {
+        return model.provider() + ":" + (model.accountId() == null ? "" : model.accountId() + ":")
+                + model.modelId();
+    }
+
+    /** Per-ingestion configuration snapshot; it does not cache credentials beyond this upload task. */
+    public interface IndexingSession {
+        boolean configured();
+        String modelKey();
+        List<Float> embed(String text);
+    }
+
+    public interface SearchSession {
+        boolean configured();
+        String modelKey();
+        List<Float> embed(String text);
+    }
+
+    private final class ResolvedSearchSession implements SearchSession {
+        private final ResolvedModel model;
+
+        private ResolvedSearchSession(ResolvedModel model) {
+            this.model = model;
+        }
+
+        @Override public boolean configured() { return model != null; }
+
+        @Override public String modelKey() { return model == null ? null : EmbeddingService.modelKey(model); }
+
+        @Override public List<Float> embed(String text) {
+            if (model == null) throw new EmbeddingException("No EMBEDDING model is configured");
+            return EmbeddingService.this.embed(text, false, model, 0);
+        }
+    }
+
+    private final class ResolvedIndexingSession implements IndexingSession {
+        private final ResolvedModel model;
+
+        private ResolvedIndexingSession(ResolvedModel model) {
+            this.model = model;
+        }
+
+        @Override
+        public boolean configured() {
+            return model != null;
+        }
+
+        @Override
+        public String modelKey() {
+            return model == null ? null : EmbeddingService.modelKey(model);
+        }
+
+        @Override
+        public List<Float> embed(String text) {
+            if (model == null) throw new EmbeddingException("No EMBEDDING model is configured");
+            return EmbeddingService.this.embed(text, true, model, 0);
+        }
+    }
+
     private static long elapsedMs(long startedNanos) {
         return (System.nanoTime() - startedNanos) / 1_000_000;
+    }
+
+    private static boolean isRetryable(Throwable failure) {
+        if (Thread.currentThread().isInterrupted()) return false;
+        boolean retryableTlsInterruption = false;
+        for (Throwable cause = failure; cause != null && cause.getCause() != cause; cause = cause.getCause()) {
+            if (cause instanceof RestClientResponseException response) {
+                int status = response.getStatusCode().value();
+                return status == 408 || status == 429 || status >= 500;
+            }
+            if (cause instanceof CertificateException || cause instanceof SSLPeerUnverifiedException) return false;
+            if (cause instanceof SSLHandshakeException) {
+                String message = cause.getMessage();
+                retryableTlsInterruption = message != null && message.toLowerCase(Locale.ROOT)
+                        .contains("remote host terminated the handshake");
+            }
+            if (cause instanceof SocketTimeoutException || cause instanceof ConnectException) return true;
+            if (cause instanceof SocketException) {
+                String message = cause.getMessage();
+                if (message == null) return false;
+                String normalized = message.toLowerCase(Locale.ROOT);
+                return normalized.contains("connection reset") || normalized.contains("connection aborted")
+                        || normalized.contains("broken pipe") || normalized.contains("socket closed");
+            }
+        }
+        return retryableTlsInterruption;
+    }
+
+    private static void sleepBeforeRetry(int failedAttempt, long requestStarted) {
+        long delayMs = 100L * failedAttempt + ThreadLocalRandom.current().nextLong(0, 101);
+        logger.info("Embedding retry scheduled: requestId={}, analysisId={}, failedAttempt={}, retryAttempt={}, "
+                        + "backoffMs={}, elapsedMs={}", MDC.get("requestId"), MDC.get("analysisId"), failedAttempt,
+                failedAttempt + 1, delayMs, elapsedMs(requestStarted));
+        try {
+            Thread.sleep(delayMs);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new EmbeddingException("Embedding retry was interrupted", exception);
+        }
     }
 
     private static String endpointHost(String endpoint) {

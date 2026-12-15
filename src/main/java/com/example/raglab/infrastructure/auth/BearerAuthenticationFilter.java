@@ -42,9 +42,11 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
         String token = extractToken(request.getHeader("Authorization"));
-        AuthUser user = sessionService.findUserId(token)
-                .flatMap(userAccountStore::findById)
+        AuthUser user = sessionService.findIdentity(token)
+                .flatMap(identity -> userAccountStore.findById(identity.userId())
+                        .filter(account -> account.sessionVersion() == identity.version()))
                 .filter(AuthUser::isActive)
+                .filter(account -> "INTERNAL".equals(account.accountSource()))
                 .orElse(null);
         if (user == null) {
             unauthorized(response);

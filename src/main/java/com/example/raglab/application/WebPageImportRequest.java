@@ -10,7 +10,13 @@ public record WebPageImportRequest(
         Integer maxPages,
         String documentId,
         Integer maxCharacters,
-        Integer overlapCharacters) {
+        Integer overlapCharacters,
+        String knowledgeBaseId) {
+
+    public WebPageImportRequest(String url, Boolean followPagination, Integer maxPages,
+            String documentId, Integer maxCharacters, Integer overlapCharacters) {
+        this(url, followPagination, maxPages, documentId, maxCharacters, overlapCharacters, null);
+    }
 
     public WebPageImportRequest {
         followPagination = followPagination == null ? Boolean.FALSE : followPagination;

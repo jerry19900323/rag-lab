@@ -7,8 +7,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
@@ -25,8 +31,7 @@ public class DocumentIndexingService {
     private static final Logger logger = LoggerFactory.getLogger(DocumentIndexingService.class);
     private static final int MAX_DOCUMENT_ID_LENGTH = 200;
     private static final int INGESTION_PARALLELISM = 3;
-    private final ExecutorService ingestionExecutor = Executors.newFixedThreadPool(INGESTION_PARALLELISM,
-            daemonThreadFactory());
+    private final ExecutorService ingestionExecutor;
 
     private final DocumentProcessingService processingService;
     private final ElasticsearchChunkStore chunkStore;
@@ -52,7 +57,11 @@ public class DocumentIndexingService {
             DocumentSummaryGenerator summaryGenerator,
             DocumentMetadataExtractor metadataExtractor,
             MetadataFieldRegistry metadataFieldRegistry,
-            DocumentMetadataQuery metadataQuery) {
+            DocumentMetadataQuery metadataQuery,
+            @org.springframework.beans.factory.annotation.Value("${rag.indexing.executor-queue-capacity:64}")
+                    int ingestionQueueCapacity) {
+        if (ingestionQueueCapacity < 1 || ingestionQueueCapacity > 10_000)
+            throw new IllegalArgumentException("ingestion executor queue capacity must be 1 to 10000");
         this.processingService = processingService;
         this.chunkStore = chunkStore;
         this.identifierGenerator = identifierGenerator;
@@ -64,6 +73,19 @@ public class DocumentIndexingService {
         this.metadataExtractor = metadataExtractor;
         this.metadataFieldRegistry = metadataFieldRegistry;
         this.metadataQuery = metadataQuery;
+        this.ingestionExecutor = new ThreadPoolExecutor(INGESTION_PARALLELISM, INGESTION_PARALLELISM,
+                0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(ingestionQueueCapacity),
+                daemonThreadFactory(), new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    public DocumentIndexingService(DocumentProcessingService processingService,
+            ElasticsearchChunkStore chunkStore, DocumentIdentifierGenerator identifierGenerator,
+            Sha256HashService hashService, DocumentMetadataStore metadataStore,
+            DocumentIndexLock indexLock, EmbeddingService embeddingService,
+            DocumentSummaryGenerator summaryGenerator, DocumentMetadataExtractor metadataExtractor,
+            MetadataFieldRegistry metadataFieldRegistry, DocumentMetadataQuery metadataQuery) {
+        this(processingService, chunkStore, identifierGenerator, hashService, metadataStore, indexLock,
+                embeddingService, summaryGenerator, metadataExtractor, metadataFieldRegistry, metadataQuery, 64);
     }
 
     public DocumentIndexingService(DocumentProcessingService processingService,
@@ -97,7 +119,8 @@ public class DocumentIndexingService {
                     .orElseThrow(() -> new IllegalArgumentException("Document was not found"));
             if (current.currentIngestionId() == null || !"COMPLETED".equals(current.status()))
                 throw new IllegalStateException("Document has no completed ingestion generation");
-            List<ElasticsearchChunkDocument> generation = chunkStore.loadDocumentGeneration(documentId).stream()
+            List<ElasticsearchChunkDocument> generation = chunkStore.loadDocumentGeneration(
+                    documentId, current.currentIngestionId()).stream()
                     .filter(chunk -> current.currentIngestionId().equals(chunk.ingestionId())).toList();
             ElasticsearchChunkDocument profile = generation.stream()
                     .filter(ElasticsearchChunkDocument::documentProfile).findFirst()
@@ -143,6 +166,17 @@ public class DocumentIndexingService {
             String requestedDocumentId,
             int maxCharacters,
             int overlapCharacters) {
+        return index(file, requestedDocumentId, maxCharacters, overlapCharacters, null);
+    }
+
+    public DocumentIndexingResult index(MultipartFile file, String requestedDocumentId,
+            int maxCharacters, int overlapCharacters, String knowledgeBaseId) {
+        return indexPrepared(prepareUpload(file, maxCharacters, overlapCharacters),
+                requestedDocumentId, knowledgeBaseId);
+    }
+
+    /** Completes fast file work before an upload is handed to a background worker. */
+    public PreparedUpload prepareUpload(MultipartFile file, int maxCharacters, int overlapCharacters) {
         long uploadStartedNanos = System.nanoTime();
         String requestId = MDC.get("requestId");
         logger.info("Document upload preparation started: requestId={}, fileSizeBytes={}, contentType={}, "
@@ -177,9 +211,60 @@ public class DocumentIndexingService {
                 requestId, processed.documentType(), processed.characterCount(), processed.chunkCount(),
                 processed.maxCharacters(), processed.overlapCharacters(), elapsedMs(parseStartedNanos),
                 elapsedMs(uploadStartedNanos));
-        return indexProcessed(processed, requestedDocumentId, documentHash,
-                "UPLOAD", null, file.getContentType());
+        return new PreparedUpload(processed, documentHash, file.getContentType());
     }
+
+    public DocumentIndexingResult indexPrepared(PreparedUpload upload, String requestedDocumentId,
+            String knowledgeBaseId) {
+        return indexProcessed(upload.processed(), requestedDocumentId, upload.documentHash(),
+                "UPLOAD", null, upload.mimeType(), knowledgeBaseId);
+    }
+
+    /** Makes a queued upload visible in the document list before model requests begin. */
+    public DocumentIngestionMetadata beginAsync(PreparedUpload upload, String documentId,
+            String knowledgeBaseId) {
+        return beginAsync(upload, documentId, knowledgeBaseId, false);
+    }
+
+    public DocumentIngestionMetadata beginAsync(PreparedUpload upload, String documentId,
+            String knowledgeBaseId, boolean requireExisting) {
+        DocumentProcessingResult processed = upload.processed();
+        DocumentIngestionMetadata reservation = new DocumentIngestionMetadata(documentId,
+                identifierGenerator.newIngestionId(), processed.fileName(), processed.documentType(),
+                upload.documentHash(), processed.characterCount(), processed.chunkCount(), Instant.now(),
+                null, null, null, null, null, knowledgeBaseId);
+        try (DocumentIndexLock.LockHandle ignored = indexLock.acquire(documentId)) {
+            if (requireExisting) {
+                DocumentSummary current = metadataQuery.findDocument(documentId)
+                        .orElseThrow(() -> new DocumentNotFoundException(documentId));
+                if (!java.util.Objects.equals(knowledgeBaseId, current.knowledgeBaseId()))
+                    throw new DocumentIndexingConflictException(documentId);
+            }
+            requireNotProcessing(documentId);
+            metadataStore.begin(reservation);
+        }
+        return reservation;
+    }
+
+    public DocumentIndexingResult indexPreparedAsync(PreparedUpload upload,
+            DocumentIngestionMetadata reservation) {
+        try {
+            try (DocumentIndexLock.LockHandle ignored = indexLock.acquire(reservation.documentId())) {
+                return indexWhileLocked(upload.processed(), reservation.documentId(),
+                        upload.documentHash(), "UPLOAD", null, upload.mimeType(),
+                        reservation.knowledgeBaseId(), reservation);
+            }
+        } catch (RuntimeException failure) {
+            recordFailure(reservation, failure);
+            throw failure;
+        }
+    }
+
+    public void failAsync(DocumentIngestionMetadata reservation, RuntimeException failure) {
+        recordFailure(reservation, failure);
+    }
+
+    public record PreparedUpload(DocumentProcessingResult processed, String documentHash, String mimeType) {}
 
     /** Commits already fetched and processed content through the normal ingestion lifecycle. */
     public DocumentIndexingResult indexProcessed(
@@ -193,16 +278,29 @@ public class DocumentIndexingService {
     public DocumentIndexingResult indexProcessed(DocumentProcessingResult processed,
             String requestedDocumentId, String documentHash, String sourceType, String sourceRef,
             String mimeType) {
+        return indexProcessed(processed, requestedDocumentId, documentHash, sourceType, sourceRef, mimeType, null);
+    }
+
+    public DocumentIndexingResult indexProcessed(DocumentProcessingResult processed,
+            String requestedDocumentId, String documentHash, String sourceType, String sourceRef,
+            String mimeType, String knowledgeBaseId) {
         if (processed == null || documentHash == null || documentHash.isBlank()) {
             throw new IllegalArgumentException("Processed document and document hash are required");
         }
         String documentId = resolveDocumentId(requestedDocumentId);
         try (DocumentIndexLock.LockHandle ignored = indexLock.acquire(documentId)) {
+            requireNotProcessing(documentId);
             logger.info("Document indexing started: documentId={}, chunkCount={}, characterCount={}",
                     documentId, processed.chunkCount(), processed.characterCount());
             return indexWhileLocked(processed, documentId, documentHash, sourceType,
-                    sanitizeSourceReference(sourceRef), mimeType);
+                    sanitizeSourceReference(sourceRef), mimeType, knowledgeBaseId, null);
         }
+    }
+
+    private void requireNotProcessing(String documentId) {
+        if (metadataQuery != null && metadataQuery.findDocument(documentId)
+                .map(current -> "PROCESSING".equals(current.status())).orElse(false))
+            throw new DocumentIndexingConflictException(documentId);
     }
 
     private DocumentIndexingResult indexWhileLocked(
@@ -211,19 +309,22 @@ public class DocumentIndexingService {
             String documentHash,
             String sourceType,
             String sourceRef,
-            String mimeType) {
-        String ingestionId = identifierGenerator.newIngestionId();
+            String mimeType,
+            String knowledgeBaseId,
+            DocumentIngestionMetadata reservation) {
+        String ingestionId = reservation == null ? identifierGenerator.newIngestionId()
+                : reservation.ingestionId();
         String requestId = org.slf4j.MDC.get("requestId");
         String indexingStage = "METADATA_BEGIN";
         long analysisStartedNanos = System.nanoTime();
-        Instant indexedAt = Instant.now();
+        Instant indexedAt = reservation == null ? Instant.now() : reservation.startedAt();
         long preparationStarted = System.nanoTime();
         java.util.concurrent.atomic.AtomicLong metadataElapsedMs = new java.util.concurrent.atomic.AtomicLong();
         java.util.concurrent.atomic.AtomicLong summaryElapsedMs = new java.util.concurrent.atomic.AtomicLong();
         long metadataSubmittedNanos = System.nanoTime();
         logger.info("Document analysis task submitted: analysisId={}, task=METADATA, requestIdPresent={}",
                 ingestionId, requestId != null);
-        CompletableFuture<DocumentMetadata> metadataFuture = CompletableFuture.supplyAsync(
+        CompletableFuture<DocumentMetadata> metadataFuture = submitIngestion(
                 () -> withIngestionContext(documentId, ingestionId, requestId, analysisStartedNanos, () -> {
                     logger.info("Document analysis task started: analysisId={}, task=METADATA, queueMs={}",
                             ingestionId, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
@@ -240,12 +341,11 @@ public class DocumentIndexingService {
                                 java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
                                         System.nanoTime() - analysisStartedNanos));
                     }
-                }),
-                ingestionExecutor);
+                }));
         long summarySubmittedNanos = System.nanoTime();
         logger.info("Document analysis task submitted: analysisId={}, task=SUMMARY, requestIdPresent={}",
                 ingestionId, requestId != null);
-        CompletableFuture<SummaryGenerationResult> summaryFuture = CompletableFuture.supplyAsync(
+        CompletableFuture<SummaryGenerationResult> summaryFuture = submitIngestion(
                 () -> withIngestionContext(documentId, ingestionId, requestId, analysisStartedNanos, () -> {
                     logger.info("Document analysis task started: analysisId={}, task=SUMMARY, queueMs={}",
                             ingestionId, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
@@ -261,45 +361,35 @@ public class DocumentIndexingService {
                                 java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
                                         System.nanoTime() - analysisStartedNanos));
                     }
-                }), ingestionExecutor);
-        DocumentMetadata documentMetadata = joinIngestion(metadataFuture);
-        SummaryGenerationResult summaryResult = joinIngestion(summaryFuture);
-        logger.info("Document analysis tasks completed concurrently: documentId={}, metadataMs={}, summaryMs={}, "
-                        + "wallMs={}, parallelism={}", documentId, metadataElapsedMs.get(), summaryElapsedMs.get(),
+                }));
+        DocumentMetadata documentMetadata;
+        try {
+            documentMetadata = joinIngestion(metadataFuture);
+        } catch (RuntimeException failure) {
+            summaryFuture.cancel(true);
+            throw failure;
+        }
+        logger.info("Document metadata analysis completed; summary may continue during embedding: documentId={}, "
+                        + "metadataMs={}, elapsedFromAnalysisMs={}, summaryDone={}, metadataCoverage={}, "
+                        + "parallelism={}", documentId, metadataElapsedMs.get(),
                 java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - preparationStarted),
-                INGESTION_PARALLELISM);
-        String summary = summaryResult.summary();
-        logger.info("Document profile prepared: analysisId={}, summaryCharacters={}, "
-                        + "summaryStatus={}, summaryCoverage={}, summaryWindows={}/{}, "
-                        + "metadataCoverage={}, metadataFieldCounts={}, "
-                        + "metadataEntityCount={}, metadataTopicCount={}, metadataKeywordCount={}, metadataAttributeCount={}",
-                ingestionId, summary.length(), summaryResult.status(), summaryResult.coverage(),
-                summaryResult.processedWindows(), summaryResult.totalWindows(),
-                documentMetadata.coverageStatus(),
-                java.util.Map.of("entities", documentMetadata.entities().size(),
-                        "subjects", documentMetadata.documentSubjects().size(),
-                        "timeReferences", documentMetadata.timeReferences().size(),
-                        "applicability", documentMetadata.applicabilityDimensions().size()
-                                + documentMetadata.applicabilityConditions().size()),
-                documentMetadata.entities().size(),
-                documentMetadata.topics().size(), documentMetadata.keywords().size(),
-                documentMetadata.attributes().size());
+                summaryFuture.isDone(), documentMetadata.coverageStatus(), INGESTION_PARALLELISM);
         String documentMetadataJson = serializeMetadata(documentMetadata);
         DocumentSystemMetadata systemMetadata = new DocumentSystemMetadata(documentId, ingestionId,
                 sourceType, sourceRef, processed.fileName(), mimeType, indexedAt, documentHash);
-        DocumentIngestionMetadata metadata = new DocumentIngestionMetadata(
+        DocumentIngestionMetadata ingestionMetadata = new DocumentIngestionMetadata(
                 documentId, ingestionId, processed.fileName(), processed.documentType(),
-                documentHash, processed.characterCount(), processed.chunkCount(), indexedAt, summary,
-                documentMetadataJson, serializeSystemMetadata(systemMetadata),
-                summaryResult.status(), summaryResult.coverage());
+                documentHash, processed.characterCount(), processed.chunkCount(), indexedAt, null,
+                documentMetadataJson, serializeSystemMetadata(systemMetadata), null, null, knowledgeBaseId);
 
         long persistenceStartedNanos = System.nanoTime();
         long ingestionBeginStartedNanos = System.nanoTime();
         logger.info("Document ingestion record creation started: documentId={}, ingestionId={}",
                 documentId, ingestionId);
         try {
-            metadataStore.begin(metadata);
+            if (reservation == null) metadataStore.begin(ingestionMetadata);
         } catch (RuntimeException exception) {
+            summaryFuture.cancel(true);
             logger.error("Document ingestion record creation failed: requestId={}, documentId={}, ingestionId={}, "
                             + "exceptionType={}, elapsedMs={}", requestId, documentId, ingestionId,
                     exception.getClass().getSimpleName(), elapsedMs(ingestionBeginStartedNanos), exception);
@@ -307,11 +397,13 @@ public class DocumentIndexingService {
         }
         logger.info("Document ingestion record created: documentId={}, ingestionId={}, status=PROCESSING, "
                         + "elapsedMs={}", documentId, ingestionId, elapsedMs(ingestionBeginStartedNanos));
+        SummaryGenerationResult summaryResult;
         try {
             indexingStage = "EMBEDDING_CONFIGURATION";
             long embeddingConfigurationStartedNanos = System.nanoTime();
-            boolean embeddingConfigured = embeddingService.configured();
-            String embeddingModelKey = embeddingConfigured ? embeddingService.modelKey() : null;
+            EmbeddingService.IndexingSession embeddingSession = embeddingService.openIndexingSession();
+            boolean embeddingConfigured = embeddingSession.configured();
+            String embeddingModelKey = embeddingConfigured ? embeddingSession.modelKey() : null;
             logger.info("Document embedding configuration resolved: documentId={}, ingestionId={}, "
                             + "configured={}, modelKeyPresent={}, resolutionMs={}, chunkCount={}, parallelism={}",
                     documentId, ingestionId, embeddingConfigured, embeddingModelKey != null,
@@ -320,8 +412,11 @@ public class DocumentIndexingService {
             logger.info("Document chunk embedding batch started: documentId={}, ingestionId={}, chunkCount={}, "
                             + "configured={}, parallelism={}", documentId, ingestionId, processed.chunkCount(),
                     embeddingConfigured, INGESTION_PARALLELISM);
-            List<CompletableFuture<ElasticsearchChunkDocument>> chunkFutures = processed.chunks().stream()
-                .map(chunk -> CompletableFuture.supplyAsync(() -> withIngestionContext(
+            List<Callable<IndexedChunk>> chunkTasks = new java.util.ArrayList<>(processed.chunkCount());
+            int chunkOrder = 0;
+            for (com.example.raglab.domain.DocumentChunk chunk : processed.chunks()) {
+                int resultOrder = chunkOrder++;
+                chunkTasks.add(() -> withIngestionContext(
                         documentId, ingestionId, requestId, analysisStartedNanos, () -> {
                     String contextPrefix = documentMetadata.contextPrefix(chunk.sourceReferences().stream()
                             .map(com.example.raglab.domain.SourceReference::sectionTitle)
@@ -334,7 +429,7 @@ public class DocumentIndexingService {
                             retrievalText.length(), embeddingConfigured);
                     List<Float> vector;
                     try {
-                        vector = embeddingConfigured ? embeddingService.embed(retrievalText) : null;
+                        vector = embeddingConfigured ? embeddingSession.embed(retrievalText) : null;
                     } catch (RuntimeException exception) {
                         if (exception instanceof EmbeddingException) {
                             logger.error("Chunk embedding failed: documentId={}, ingestionId={}, chunkIndex={}, "
@@ -353,7 +448,7 @@ public class DocumentIndexingService {
                                     + "elapsedMs={}, configured={}", documentId, ingestionId, chunk.index(),
                             elapsedMs(embeddingStarted),
                             embeddingConfigured);
-                    return new ElasticsearchChunkDocument(
+                    ElasticsearchChunkDocument indexedChunk = new ElasticsearchChunkDocument(
                         documentId,
                         ingestionId,
                         processed.fileName(),
@@ -373,16 +468,39 @@ public class DocumentIndexingService {
                         documentMetadata.inheritedValues(metadataFieldRegistry),
                         documentMetadata.chunkValues(chunk.content(), chunk.sourceReferences()),
                         documentMetadata.filterValues(metadataFieldRegistry), retrievalText, systemMetadata.toMap());
-                }), ingestionExecutor)).toList();
+                    return new IndexedChunk(resultOrder, indexedChunk);
+                }));
+            }
             long embeddingJoinStartedNanos = System.nanoTime();
             logger.info("Document waiting for chunk embeddings: documentId={}, ingestionId={}, "
-                            + "expectedChunkCount={}", documentId, ingestionId, chunkFutures.size());
-            List<ElasticsearchChunkDocument> chunks = chunkFutures.stream()
-                    .map(this::joinIngestion).collect(java.util.stream.Collectors.toCollection(
-                            java.util.ArrayList::new));
+                            + "expectedChunkCount={}, executionMode=BOUNDED_COMPLETION_ORDER, maxInFlight={}",
+                    documentId, ingestionId, chunkTasks.size(), INGESTION_PARALLELISM);
+            List<ElasticsearchChunkDocument> chunks = collectChunkEmbeddings(
+                    chunkTasks, documentId, ingestionId, summaryFuture);
             logger.info("Document chunk embedding batch completed: documentId={}, ingestionId={}, "
                             + "completedChunkCount={}, waitMs={}", documentId, ingestionId, chunks.size(),
                     elapsedMs(embeddingJoinStartedNanos));
+            summaryResult = joinIngestion(summaryFuture);
+            logger.info("Document analysis tasks completed concurrently: documentId={}, metadataMs={}, summaryMs={}, "
+                            + "wallMs={}, summaryCompletedAfterEmbedding={}, parallelism={}", documentId,
+                    metadataElapsedMs.get(), summaryElapsedMs.get(),
+                    java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - preparationStarted),
+                    summaryFuture.isDone(), INGESTION_PARALLELISM);
+            String summary = summaryResult.summary();
+            logger.info("Document profile prepared: analysisId={}, summaryCharacters={}, "
+                            + "summaryStatus={}, summaryCoverage={}, summaryWindows={}/{}, "
+                            + "metadataCoverage={}, metadataFieldCounts={}, metadataEntityCount={}, "
+                            + "metadataTopicCount={}, metadataKeywordCount={}, metadataAttributeCount={}",
+                    ingestionId, summary.length(), summaryResult.status(), summaryResult.coverage(),
+                    summaryResult.processedWindows(), summaryResult.totalWindows(),
+                    documentMetadata.coverageStatus(),
+                    java.util.Map.of("entities", documentMetadata.entities().size(),
+                            "subjects", documentMetadata.documentSubjects().size(),
+                            "timeReferences", documentMetadata.timeReferences().size(),
+                            "applicability", documentMetadata.applicabilityDimensions().size()
+                                    + documentMetadata.applicabilityConditions().size()),
+                    documentMetadata.entities().size(), documentMetadata.topics().size(),
+                    documentMetadata.keywords().size(), documentMetadata.attributes().size());
             chunks.add(new ElasticsearchChunkDocument(documentId, ingestionId,
                     processed.fileName(), processed.documentType(), documentHash,
                     -1, "", 0, 0, 0, List.of(), hashService.hashText(summary), indexedAt,
@@ -405,12 +523,32 @@ public class DocumentIndexingService {
                             + "stage={}, exceptionType={}, rootCauseType={}, elapsedMs={}",
                     requestId, documentId, ingestionId, indexingStage, exception.getClass().getSimpleName(),
                     rootCauseType(exception), elapsedMs(analysisStartedNanos), exception);
-            recordFailure(metadata, exception);
+            summaryFuture.cancel(true);
+            if (reservation == null) recordFailure(ingestionMetadata, exception);
             throw exception;
         }
         logger.info("Document ingestion completion update started: documentId={}, ingestionId={}",
                 documentId, ingestionId);
-        metadataStore.complete(metadata, Instant.now());
+        String summary = summaryResult.summary();
+        DocumentIngestionMetadata completedMetadata = new DocumentIngestionMetadata(
+                documentId, ingestionId, processed.fileName(), processed.documentType(), documentHash,
+                processed.characterCount(), processed.chunkCount(), indexedAt, summary,
+                documentMetadataJson, serializeSystemMetadata(systemMetadata),
+                summaryResult.status(), summaryResult.coverage());
+        try {
+            metadataStore.complete(completedMetadata, Instant.now());
+        } catch (RuntimeException failure) {
+            // A commit error can be ambiguous. Never remove a generation that MySQL made current.
+            try {
+                if (metadataQuery != null && metadataQuery.findDocument(documentId)
+                        .map(current -> !ingestionId.equals(current.currentIngestionId())).orElse(false))
+                    chunkStore.deleteGeneration(documentId, ingestionId);
+            } catch (RuntimeException cleanupFailure) {
+                logger.warn("Unpublished ES generation cleanup deferred: documentId={}, ingestionId={}",
+                        documentId, ingestionId, cleanupFailure);
+            }
+            throw failure;
+        }
         logger.info("Document ingestion completion update finished: documentId={}, ingestionId={}, status=COMPLETED",
                 documentId, ingestionId);
         long persistenceMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
@@ -421,8 +559,8 @@ public class DocumentIndexingService {
                 documentId, ingestionId, processed.chunkCount(), summary.length(), summaryResult.status(),
                 summaryResult.coverage(), documentMetadata.entities().size(), persistenceMs,
                 java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - analysisStartedNanos));
-        logger.info("Document summary content persisted: documentId={}, ingestionId={}, summary={}",
-                documentId, ingestionId, summary);
+        logger.info("Document summary persisted: documentId={}, ingestionId={}, summaryCharacters={}",
+                documentId, ingestionId, summary.length());
         return new DocumentIndexingResult(
                 documentId,
                 ingestionId,
@@ -434,7 +572,8 @@ public class DocumentIndexingService {
                 indexedAt,
                 summary,
                 summaryResult.status(),
-                summaryResult.coverage());
+                summaryResult.coverage(),
+                knowledgeBaseId);
     }
 
     private static java.util.concurrent.ThreadFactory daemonThreadFactory() {
@@ -491,6 +630,96 @@ public class DocumentIndexingService {
         }
     }
 
+    private <T> CompletableFuture<T> submitIngestion(Supplier<T> task) {
+        try {
+            return CompletableFuture.supplyAsync(task, ingestionExecutor);
+        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            logger.warn("Document analysis queue is full; running the required analysis task on its caller: "
+                            + "requestId={}, analysisId={}, queueCapacityBounded=true",
+                    MDC.get("requestId"), MDC.get("ingestionId"));
+            try {
+                return CompletableFuture.completedFuture(task.get());
+            } catch (RuntimeException failure) {
+                return CompletableFuture.failedFuture(failure);
+            }
+        }
+    }
+
+    /**
+     * Collects embedding results as they finish so a failed request is noticed promptly.
+     * The returned list retains the original chunk order, regardless of worker completion order.
+     */
+    private List<ElasticsearchChunkDocument> collectChunkEmbeddings(
+            List<Callable<IndexedChunk>> tasks,
+            String documentId,
+            String ingestionId,
+            CompletableFuture<SummaryGenerationResult> summaryFuture) {
+        ExecutorCompletionService<IndexedChunk> completionService =
+                new ExecutorCompletionService<>(ingestionExecutor);
+        List<Future<IndexedChunk>> submitted = new java.util.ArrayList<>(tasks.size());
+        int expectedCount = tasks.size();
+        List<ElasticsearchChunkDocument> ordered = new java.util.ArrayList<>(
+                java.util.Collections.nCopies(expectedCount, null));
+        try {
+            int nextTask = 0;
+            while (nextTask < expectedCount && submitted.size() < INGESTION_PARALLELISM) {
+                submitted.add(completionService.submit(tasks.get(nextTask++)));
+            }
+            int completed = 0;
+            while (completed < expectedCount) {
+                Future<IndexedChunk> completedTask = completionService.poll(100,
+                        java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (completedTask == null) {
+                    if (summaryFuture.isCompletedExceptionally()) joinIngestion(summaryFuture);
+                    continue;
+                }
+                IndexedChunk result = completedTask.get();
+                if (result.order() < 0 || result.order() >= expectedCount || ordered.get(result.order()) != null) {
+                    throw new IllegalStateException("Embedding task returned an invalid chunk order");
+                }
+                ordered.set(result.order(), result.document());
+                completed++;
+                if (nextTask < expectedCount) submitted.add(completionService.submit(tasks.get(nextTask++)));
+            }
+            if (ordered.stream().anyMatch(java.util.Objects::isNull)) {
+                throw new IllegalStateException("Embedding task did not return every chunk");
+            }
+            return ordered;
+        } catch (InterruptedException exception) {
+            cancelEmbeddingTasks(submitted, documentId, ingestionId, "JOIN_INTERRUPTED");
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Chunk embedding collection was interrupted", exception);
+        } catch (ExecutionException exception) {
+            cancelEmbeddingTasks(submitted, documentId, ingestionId, "CHUNK_FAILED");
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) throw runtimeException;
+            throw new CompletionException(cause);
+        } catch (RuntimeException exception) {
+            cancelEmbeddingTasks(submitted, documentId, ingestionId, "COLLECTION_FAILED");
+            throw exception;
+        }
+    }
+
+    /**
+     * Cancels queued work and interrupts running workers on a best-effort basis.
+     * A blocking HTTP implementation may not stop immediately after thread interruption.
+     */
+    private void cancelEmbeddingTasks(List<Future<IndexedChunk>> submitted,
+            String documentId, String ingestionId, String reason) {
+        int alreadyCompleted = 0;
+        int cancellationRequested = 0;
+        for (Future<IndexedChunk> future : submitted) {
+            if (future.isDone() && !future.isCancelled()) alreadyCompleted++;
+            if (!future.isDone() && future.cancel(true)) cancellationRequested++;
+        }
+        logger.warn("Chunk embedding tasks cancelled after failure: documentId={}, ingestionId={}, reason={}, "
+                        + "submittedCount={}, alreadyCompletedCount={}, cancellationRequestedCount={}, "
+                        + "runningHttpCancellation=BEST_EFFORT",
+                documentId, ingestionId, reason, submitted.size(), alreadyCompleted, cancellationRequested);
+    }
+
+    private record IndexedChunk(int order, ElasticsearchChunkDocument document) { }
+
     @jakarta.annotation.PreDestroy
     public void shutdownIngestionExecutor() {
         ingestionExecutor.shutdownNow();
@@ -539,9 +768,14 @@ public class DocumentIndexingService {
         return documentId;
     }
 
+    /** Reserves a stable logical ID before an asynchronous job is enqueued. */
+    public String allocateDocumentId(String requestedDocumentId) {
+        return resolveDocumentId(requestedDocumentId);
+    }
+
     private String hashUploadedFile(MultipartFile file) {
-        try {
-            return hashService.hashBytes(file.getBytes());
+        try (java.io.InputStream content = file.getInputStream()) {
+            return hashService.hashStream(content);
         } catch (IOException exception) {
             throw new IllegalArgumentException("The document could not be read", exception);
         }

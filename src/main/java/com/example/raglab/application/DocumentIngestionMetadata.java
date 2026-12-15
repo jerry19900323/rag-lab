@@ -16,7 +16,16 @@ public record DocumentIngestionMetadata(
         String documentMetadataJson,
         String systemMetadataJson,
         String documentSummaryStatus,
-        String documentSummaryCoverage) {
+        String documentSummaryCoverage,
+        String knowledgeBaseId) {
+    public DocumentIngestionMetadata(String documentId, String ingestionId, String fileName,
+            String documentType, String documentHash, int characterCount, int chunkCount,
+            Instant startedAt, String documentSummary, String documentMetadataJson,
+            String systemMetadataJson, String documentSummaryStatus, String documentSummaryCoverage) {
+        this(documentId, ingestionId, fileName, documentType, documentHash, characterCount,
+                chunkCount, startedAt, documentSummary, documentMetadataJson, systemMetadataJson,
+                documentSummaryStatus, documentSummaryCoverage, null);
+    }
     public DocumentIngestionMetadata(String documentId, String ingestionId, String fileName,
             String documentType, String documentHash, int characterCount, int chunkCount,
             Instant startedAt) {

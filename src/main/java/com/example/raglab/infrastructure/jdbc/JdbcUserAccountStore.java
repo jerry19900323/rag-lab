@@ -32,7 +32,8 @@ public class JdbcUserAccountStore implements UserAccountStore {
     private Optional<AuthUser> findOne(String column, Object value) {
         try {
             String sql = """
-                    SELECT user_id, username, password_hash, display_name, status, role
+                    SELECT user_id, username, password_hash, display_name, status, role,
+                           department_id, account_source, session_version
                     FROM rag_users
                     WHERE %s = ?
                     """.formatted(column);
@@ -42,7 +43,8 @@ public class JdbcUserAccountStore implements UserAccountStore {
                             resultSet.getString("password_hash"),
                             resultSet.getString("display_name"),
                             resultSet.getString("status"),
-                            resultSet.getString("role")), value));
+                            resultSet.getString("role"), resultSet.getString("department_id"),
+                            resultSet.getString("account_source"), resultSet.getLong("session_version")), value));
         } catch (EmptyResultDataAccessException exception) {
             return Optional.empty();
         }

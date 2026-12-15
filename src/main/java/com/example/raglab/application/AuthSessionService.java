@@ -20,7 +20,7 @@ public class AuthSessionService {
 
     public AuthSessionService(
             StringRedisTemplate redisTemplate,
-            @Value("${rag.auth.session-ttl:8h}") Duration ttl) {
+            @Value("${rag.auth.session-ttl:12h}") Duration ttl) {
         this.redisTemplate = redisTemplate;
         this.ttl = ttl;
     }
@@ -29,11 +29,16 @@ public class AuthSessionService {
         byte[] tokenBytes = new byte[32];
         random.nextBytes(tokenBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
-        redisTemplate.opsForValue().set(KEY_PREFIX + token, Long.toString(user.userId()), ttl);
+        redisTemplate.opsForValue().set(KEY_PREFIX + token,
+                user.userId() + ":" + user.sessionVersion(), ttl);
         return new Session(token, ttl.toSeconds());
     }
 
     public Optional<Long> findUserId(String token) {
+        return findIdentity(token).map(SessionIdentity::userId);
+    }
+
+    public Optional<SessionIdentity> findIdentity(String token) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
@@ -42,7 +47,11 @@ public class AuthSessionService {
             return Optional.empty();
         }
         try {
-            return Optional.of(Long.parseLong(value));
+            String[] parts = value.split(":", -1);
+            if (parts.length == 1) return Optional.of(new SessionIdentity(Long.parseLong(parts[0]), 1));
+            if (parts.length == 2) return Optional.of(new SessionIdentity(
+                    Long.parseLong(parts[0]), Long.parseLong(parts[1])));
+            throw new NumberFormatException("Invalid session format");
         } catch (NumberFormatException exception) {
             redisTemplate.delete(KEY_PREFIX + token);
             return Optional.empty();
@@ -57,4 +66,6 @@ public class AuthSessionService {
 
     public record Session(String token, long expiresInSeconds) {
     }
+
+    public record SessionIdentity(long userId, long version) {}
 }

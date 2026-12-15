@@ -32,7 +32,7 @@ public class JdbcDocumentMetadataQuery implements DocumentMetadataQuery {
                 SELECT document_id, file_name, document_type, document_hash,
                        character_count, chunk_count, current_ingestion_id,
                        status, created_at, updated_at, document_summary,
-                       document_summary_status, document_summary_coverage
+                       document_summary_status, document_summary_coverage, knowledge_base_id
                 FROM rag_documents
                 WHERE LOCATE(LOWER(?), LOWER(file_name)) > 0
                 ORDER BY updated_at DESC, document_id ASC
@@ -52,12 +52,67 @@ public class JdbcDocumentMetadataQuery implements DocumentMetadataQuery {
         return count == null ? 0 : count;
     }
 
+    @Override
+    public List<DocumentSummary> findDocumentsInBase(int page, int size, String document, String knowledgeBaseId) {
+        return jdbcTemplate.query("""
+                SELECT document_id, file_name, document_type, document_hash,
+                       character_count, chunk_count, current_ingestion_id,
+                       status, created_at, updated_at, document_summary,
+                       document_summary_status, document_summary_coverage, knowledge_base_id
+                FROM rag_documents
+                WHERE knowledge_base_id = ? AND (? IS NULL OR LOCATE(LOWER(?), LOWER(file_name)) > 0)
+                ORDER BY updated_at DESC, document_id ASC
+                LIMIT ? OFFSET ?
+                """, this::mapDocument, knowledgeBaseId, document, document, size, page * size);
+    }
+
+    @Override
+    public long countDocumentsInBase(String document, String knowledgeBaseId) {
+        Long count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM rag_documents
+                WHERE knowledge_base_id = ? AND (? IS NULL OR LOCATE(LOWER(?), LOWER(file_name)) > 0)
+                """, Long.class, knowledgeBaseId, document, document);
+        return count == null ? 0 : count;
+    }
+
+    @Override
+    public List<DocumentSummary> findDocumentsInBases(int page, int size, String document,
+            List<String> knowledgeBaseIds) {
+        if (knowledgeBaseIds.isEmpty()) return List.of();
+        String placeholders = String.join(",", java.util.Collections.nCopies(knowledgeBaseIds.size(), "?"));
+        String sql = "SELECT document_id, file_name, document_type, document_hash, "
+                + "character_count, chunk_count, current_ingestion_id, status, created_at, updated_at, "
+                + "document_summary, document_summary_status, document_summary_coverage, knowledge_base_id "
+                + "FROM rag_documents WHERE knowledge_base_id IN (" + placeholders + ") "
+                + "AND (? IS NULL OR LOCATE(LOWER(?), LOWER(file_name)) > 0) "
+                + "ORDER BY updated_at DESC, document_id ASC LIMIT ? OFFSET ?";
+        List<Object> parameters = new java.util.ArrayList<>(knowledgeBaseIds);
+        parameters.add(document);
+        parameters.add(document);
+        parameters.add(size);
+        parameters.add(page * size);
+        return jdbcTemplate.query(sql, this::mapDocument, parameters.toArray());
+    }
+
+    @Override
+    public long countDocumentsInBases(String document, List<String> knowledgeBaseIds) {
+        if (knowledgeBaseIds.isEmpty()) return 0;
+        String placeholders = String.join(",", java.util.Collections.nCopies(knowledgeBaseIds.size(), "?"));
+        String sql = "SELECT COUNT(*) FROM rag_documents WHERE knowledge_base_id IN (" + placeholders + ") "
+                + "AND (? IS NULL OR LOCATE(LOWER(?), LOWER(file_name)) > 0)";
+        List<Object> parameters = new java.util.ArrayList<>(knowledgeBaseIds);
+        parameters.add(document);
+        parameters.add(document);
+        Long count = jdbcTemplate.queryForObject(sql, Long.class, parameters.toArray());
+        return count == null ? 0 : count;
+    }
+
     private List<DocumentSummary> findAllDocuments(int page, int size) {
         return jdbcTemplate.query("""
                 SELECT document_id, file_name, document_type, document_hash,
                        character_count, chunk_count, current_ingestion_id,
                        status, created_at, updated_at, document_summary,
-                       document_summary_status, document_summary_coverage
+                       document_summary_status, document_summary_coverage, knowledge_base_id
                 FROM rag_documents
                 ORDER BY updated_at DESC, document_id ASC
                 LIMIT ? OFFSET ?
@@ -71,7 +126,7 @@ public class JdbcDocumentMetadataQuery implements DocumentMetadataQuery {
                     SELECT document_id, file_name, document_type, document_hash,
                            character_count, chunk_count, current_ingestion_id,
                            status, created_at, updated_at, document_summary,
-                           document_summary_status, document_summary_coverage
+                           document_summary_status, document_summary_coverage, knowledge_base_id
                     FROM rag_documents
                     WHERE document_id = ?
                     """, this::mapDocument, documentId));
@@ -86,12 +141,28 @@ public class JdbcDocumentMetadataQuery implements DocumentMetadataQuery {
                 SELECT document_id, file_name, document_type, document_hash,
                        character_count, chunk_count, current_ingestion_id,
                        status, created_at, updated_at, document_summary,
-                       document_summary_status, document_summary_coverage
+                           document_summary_status, document_summary_coverage, knowledge_base_id
                 FROM rag_documents
                 WHERE file_name = ?
                 ORDER BY document_id ASC
                 LIMIT ?
                 """, this::mapDocument, fileName, limit);
+    }
+
+    @Override
+    public List<DocumentSummary> findByExactFileName(String fileName, int limit, List<String> documentIds) {
+        if (documentIds.isEmpty()) return List.of();
+        String placeholders = String.join(",", java.util.Collections.nCopies(documentIds.size(), "?"));
+        String sql = "SELECT document_id, file_name, document_type, document_hash, "
+                + "character_count, chunk_count, current_ingestion_id, status, created_at, updated_at, "
+                + "document_summary, document_summary_status, document_summary_coverage, knowledge_base_id "
+                + "FROM rag_documents WHERE file_name = ? AND document_id IN (" + placeholders + ") "
+                + "ORDER BY document_id ASC LIMIT ?";
+        List<Object> parameters = new java.util.ArrayList<>();
+        parameters.add(fileName);
+        parameters.addAll(documentIds);
+        parameters.add(limit);
+        return jdbcTemplate.query(sql, this::mapDocument, parameters.toArray());
     }
 
     @Override
@@ -130,7 +201,8 @@ public class JdbcDocumentMetadataQuery implements DocumentMetadataQuery {
                 toInstant(resultSet.getTimestamp("updated_at")),
                 resultSet.getString("document_summary"),
                 resultSet.getString("document_summary_status"),
-                resultSet.getString("document_summary_coverage"));
+                resultSet.getString("document_summary_coverage"),
+                resultSet.getString("knowledge_base_id"));
     }
 
     private IngestionSummary mapIngestion(ResultSet resultSet, int rowNumber) throws SQLException {

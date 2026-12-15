@@ -7,9 +7,13 @@ public record LoginResult(
         long expiresInSeconds,
         UserProfile user) {
 
-    public record UserProfile(long userId, String username, String displayName, String role) {
+    public record UserProfile(long userId, String username, String displayName, String role,
+            String departmentId) {
+        public UserProfile(long userId, String username, String displayName, String role) {
+            this(userId, username, displayName, role, null);
+        }
         public UserProfile(long userId, String username, String displayName) {
-            this(userId, username, displayName, "USER");
+            this(userId, username, displayName, "USER", null);
         }
     }
 }

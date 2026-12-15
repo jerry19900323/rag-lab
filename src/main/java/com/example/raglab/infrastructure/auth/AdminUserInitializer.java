@@ -42,7 +42,7 @@ public class AdminUserInitializer implements ApplicationRunner {
         }
         if (userAccountStore.createIfAbsent(username, passwordEncoder.encode(password), displayName)) {
             logger.info("Created bootstrap administrator account {}", username);
+            userAccountStore.promoteToAdmin(username);
         }
-        userAccountStore.promoteToAdmin(username);
     }
 }

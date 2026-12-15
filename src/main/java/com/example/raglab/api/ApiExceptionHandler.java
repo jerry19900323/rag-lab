@@ -11,8 +11,16 @@ import com.example.raglab.application.ModelConfigurationUnavailableException;
 import com.example.raglab.application.ModelConnectionNotFoundException;
 import com.example.raglab.application.ModelConnectionDeleteException;
 import com.example.raglab.application.DocumentNotFoundException;
+import com.example.raglab.application.KnowledgeBaseNotFoundException;
+import com.example.raglab.application.KnowledgeBaseConflictException;
 import com.example.raglab.application.InvalidCaptchaException;
 import com.example.raglab.application.InvalidCredentialsException;
+import com.example.raglab.application.AccessDeniedException;
+import com.example.raglab.application.DepartmentNotFoundException;
+import com.example.raglab.application.UserNotFoundException;
+import com.example.raglab.application.ManagementConflictException;
+import com.example.raglab.application.DocumentIndexJobNotFoundException;
+import com.example.raglab.application.DocumentIndexQueueFullException;
 import com.example.raglab.infrastructure.elasticsearch.ChunkStoreException;
 import com.example.raglab.infrastructure.elasticsearch.ChunkDeleteException;
 import com.example.raglab.infrastructure.elasticsearch.ChunkSearchException;
@@ -21,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -29,6 +38,42 @@ import org.slf4j.MDC;
 @RestControllerAdvice
 public class ApiExceptionHandler {
     private static final Logger logger = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.PAYLOAD_TOO_LARGE)
+    public Map<String, String> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
+        return Map.of("error", "Upload exceeds the 50 MB file or 51 MB request limit");
+    }
+
+    @ExceptionHandler(DocumentIndexJobNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Map<String, String> handleIndexJobNotFound(DocumentIndexJobNotFoundException exception) {
+        return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler(DocumentIndexQueueFullException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Map<String, String> handleIndexQueueFull(DocumentIndexQueueFullException exception) {
+        return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Map<String, String> handleAccessDenied(AccessDeniedException exception) {
+        return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler({DepartmentNotFoundException.class, UserNotFoundException.class})
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Map<String, String> handleManagementNotFound(RuntimeException exception) {
+        return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler(ManagementConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> handleManagementConflict(ManagementConflictException exception) {
+        return Map.of("error", exception.getMessage());
+    }
 
     @ExceptionHandler(AdminRequiredException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
@@ -128,6 +173,18 @@ public class ApiExceptionHandler {
     @ExceptionHandler(DocumentNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public Map<String, String> handleDocumentNotFound(DocumentNotFoundException exception) {
+        return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler(KnowledgeBaseNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Map<String, String> handleKnowledgeBaseNotFound(KnowledgeBaseNotFoundException exception) {
+        return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler(KnowledgeBaseConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> handleKnowledgeBaseConflict(KnowledgeBaseConflictException exception) {
         return Map.of("error", exception.getMessage());
     }
 

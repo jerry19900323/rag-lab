@@ -7,6 +7,9 @@ import com.example.raglab.application.AuthUser;
 import com.example.raglab.application.ConversationHistoryService;
 import com.example.raglab.application.ChatTraceService;
 import com.example.raglab.application.PagedResult;
+import com.example.raglab.application.DocumentMetadataQuery;
+import com.example.raglab.application.HistoricalSource;
+import com.example.raglab.application.DocumentScopeService;
 import com.example.raglab.infrastructure.auth.BearerAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -14,7 +17,13 @@ import java.util.Map;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -38,10 +47,40 @@ public class ChatController {
     private final ChatService service;
     private final ConversationHistoryService history;
     private final ChatTraceService traces;
+    private final Executor chatRequestExecutor;
+    private final DocumentMetadataQuery documents;
+    private final DocumentScopeService documentScopes;
+
+    @Autowired
+    public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces,
+            ObjectProvider<ChatRequestExecutor> chatRequestExecutor,
+            ObjectProvider<DocumentMetadataQuery> documents,
+            ObjectProvider<DocumentScopeService> documentScopes) {
+        this.service = service;
+        this.history = history;
+        this.traces = traces;
+        this.chatRequestExecutor = chatRequestExecutor.getIfAvailable();
+        this.documents = documents.getIfAvailable();
+        this.documentScopes = documentScopes.getIfAvailable();
+    }
+
     public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces) {
         this.service = service;
         this.history = history;
         this.traces = traces;
+        this.chatRequestExecutor = null;
+        this.documents = null;
+        this.documentScopes = null;
+    }
+
+    public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces,
+            ObjectProvider<ChatRequestExecutor> chatRequestExecutor) {
+        this.service = service;
+        this.history = history;
+        this.traces = traces;
+        this.chatRequestExecutor = chatRequestExecutor.getIfAvailable();
+        this.documents = null;
+        this.documentScopes = null;
     }
 
     @PostMapping("/conversations")
@@ -55,24 +94,48 @@ public class ChatController {
         return history.list(userId(request));
     }
 
+    @GetMapping("/conversations/page")
+    public PagedResult<ConversationHistoryService.ConversationView> conversationPage(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest request) {
+        return history.pageConversations(userId(request), page, size);
+    }
+
     @GetMapping("/conversations/{conversationId}/messages")
     public List<ConversationHistoryService.Turn> messages(@PathVariable String conversationId,
             HttpServletRequest request) {
-        return history.recent(userId(request), conversationId);
+        long userId = userId(request);
+        return history.recent(userId, conversationId).stream()
+                .filter(turn -> canDisplayTurn(userId, turn)).map(this::authorizedTurn).toList();
     }
 
     @GetMapping("/conversations/{conversationId}/messages/page")
     public PagedResult<ConversationHistoryService.Turn> messagePage(@PathVariable String conversationId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "oldest") String order,
             HttpServletRequest request) {
-        return history.page(userId(request), conversationId, page, size);
+        if (!"oldest".equals(order) && !"newest".equals(order))
+            throw new IllegalArgumentException("order must be oldest or newest");
+        PagedResult<ConversationHistoryService.Turn> result = "newest".equals(order)
+                ? history.page(userId(request), conversationId, page, size, true)
+                : history.page(userId(request), conversationId, page, size);
+        long userId = userId(request);
+        return PagedResult.of(result.items().stream().filter(turn -> canDisplayTurn(userId, turn))
+                .map(this::authorizedTurn).toList(), page, size,
+                result.totalElements());
     }
 
     @GetMapping("/conversations/{conversationId}/traces")
     public PagedResult<ChatTraceService.Trace> traces(@PathVariable String conversationId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
             HttpServletRequest request) {
-        return traces.page(userId(request), conversationId, page, size);
+        long userId = userId(request);
+        PagedResult<ChatTraceService.Trace> result = traces.page(userId, conversationId, page, size);
+        if (documentScopes == null) return result;
+        return PagedResult.of(result.items().stream().filter(trace -> Boolean.TRUE.equals(trace.provenanceKnown())
+                        && trace.accessDocumentIds().stream().allMatch(id ->
+                                documentScopes.canReadDocument(userId, id))).toList(),
+                page, size, result.totalElements());
     }
 
     @DeleteMapping("/conversations/{conversationId}")
@@ -91,48 +154,76 @@ public class ChatController {
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody ChatRequest request, HttpServletRequest httpRequest) {
         long userId = userId(httpRequest);
+        service.validateScope(request, userId);
         SseEmitter emitter = new SseEmitter(CHAT_STREAM_TIMEOUT_MS);
         AtomicReference<String> requestId = new AtomicReference<>("pending");
         AtomicReference<String> lastStep = new AtomicReference<>("accepted");
         AtomicBoolean terminal = new AtomicBoolean();
+        AtomicReference<FutureTask<Void>> execution = new AtomicReference<>();
+        long acceptedNanos = System.nanoTime();
+        AtomicLong firstStatusMs = new AtomicLong(-1);
+        AtomicLong firstTokenMs = new AtomicLong(-1);
         logger.info("Chat SSE stream accepted: timeoutMs={}", CHAT_STREAM_TIMEOUT_MS);
         emitter.onTimeout(() -> {
             if (!terminal.compareAndSet(false, true)) return;
+            FutureTask<Void> pending = execution.get();
+            boolean cancellationRequested = pending != null && pending.cancel(true);
             String message = "Chat request timed out before completion";
             boolean errorDelivered = sendTerminal(emitter, "error", Map.of("message", message));
-            logger.warn("Chat SSE timed out: requestId={}, lastStep={}, timeoutMs={}, errorEventDelivered={}",
-                    requestId.get(), lastStep.get(), CHAT_STREAM_TIMEOUT_MS, errorDelivered);
+            logger.warn("Chat SSE timed out: requestId={}, lastStep={}, timeoutMs={}, elapsedMs={}, "
+                            + "firstStatusMs={}, firstTokenMs={}, errorEventDelivered={}",
+                    requestId.get(), lastStep.get(), CHAT_STREAM_TIMEOUT_MS, elapsedMs(acceptedNanos),
+                    observedOrMissing(firstStatusMs), observedOrMissing(firstTokenMs), errorDelivered);
+            logger.info("Chat SSE timeout cancellation requested: requestId={}, cancellationRequested={}",
+                    requestId.get(), cancellationRequested);
             emitter.complete();
         });
         emitter.onError(error -> {
-            terminal.set(true);
-            logger.warn("Chat SSE emitter reported an error: requestId={}, exceptionType={}, rootCauseType={}",
-                    requestId.get(), error.getClass().getSimpleName(), rootCauseType(error), error);
+            boolean firstTerminal = terminal.compareAndSet(false, true);
+            FutureTask<Void> pending = execution.get();
+            boolean cancellationRequested = firstTerminal && pending != null && pending.cancel(true);
+            logger.warn("Chat SSE emitter reported an error: requestId={}, lastStep={}, elapsedMs={}, "
+                            + "firstStatusMs={}, firstTokenMs={}, exceptionType={}, rootCauseType={}",
+                    requestId.get(), lastStep.get(), elapsedMs(acceptedNanos), observedOrMissing(firstStatusMs),
+                    observedOrMissing(firstTokenMs), error.getClass().getSimpleName(), rootCauseType(error), error);
+            logger.info("Chat SSE disconnect cancellation requested: requestId={}, cancellationRequested={}",
+                    requestId.get(), cancellationRequested);
         });
         emitter.onCompletion(() -> {
             terminal.set(true);
-            logger.info("Chat SSE emitter completed: requestId={}", requestId.get());
+            logger.info("Chat SSE emitter completed: requestId={}, lastStep={}, elapsedMs={}, firstStatusMs={}, "
+                            + "firstTokenMs={}", requestId.get(), lastStep.get(), elapsedMs(acceptedNanos),
+                    observedOrMissing(firstStatusMs), observedOrMissing(firstTokenMs));
         });
-        CompletableFuture.runAsync(() -> {
+        Runnable chatTask = () -> {
             try {
                 service.stream(request, userId, sources -> send(emitter, "sources", sources, terminal),
-                        token -> send(emitter, "token", Map.of("text", token), terminal),
+                        token -> {
+                            recordFirstEvent("token", requestId.get(), firstTokenMs, acceptedNanos);
+                            send(emitter, "token", Map.of("text", token), terminal);
+                        },
                         progress -> {
                             Object id = progress.get("requestId");
                             if (id != null) requestId.set(id.toString());
                             Object step = progress.get("step");
                             if (step != null) lastStep.set(step.toString());
+                            recordFirstEvent("status", requestId.get(), firstStatusMs, acceptedNanos);
                             send(emitter, "status", progress, terminal);
                         });
                 if (terminal.compareAndSet(false, true)) {
                     boolean doneDelivered = sendTerminal(emitter, "done", Map.of());
-                    logger.info("Chat SSE finished: requestId={}, lastStep={}, doneEventDelivered={}",
-                            requestId.get(), lastStep.get(), doneDelivered);
+                    logger.info("Chat SSE finished: requestId={}, lastStep={}, elapsedMs={}, firstStatusMs={}, "
+                                    + "firstTokenMs={}, doneEventDelivered={}",
+                            requestId.get(), lastStep.get(), elapsedMs(acceptedNanos),
+                            observedOrMissing(firstStatusMs), observedOrMissing(firstTokenMs), doneDelivered);
                     emitter.complete();
                 }
             } catch (RuntimeException exception) {
-                logger.error("Chat SSE task failed: requestId={}, exceptionType={}, rootCauseType={}",
-                        requestId.get(), exception.getClass().getSimpleName(), rootCauseType(exception), exception);
+                logger.error("Chat SSE task failed: requestId={}, lastStep={}, elapsedMs={}, firstStatusMs={}, "
+                                + "firstTokenMs={}, exceptionType={}, rootCauseType={}",
+                        requestId.get(), lastStep.get(), elapsedMs(acceptedNanos), observedOrMissing(firstStatusMs),
+                        observedOrMissing(firstTokenMs), exception.getClass().getSimpleName(),
+                        rootCauseType(exception), exception);
                 if (!terminal.compareAndSet(false, true)) return;
                 try {
                     boolean errorDelivered = sendTerminal(emitter, "error", Map.of("message",
@@ -147,12 +238,33 @@ public class ChatController {
                     emitter.completeWithError(disconnected);
                 }
             }
-        });
+        };
+        try {
+            if (chatRequestExecutor == null) CompletableFuture.runAsync(chatTask);
+            else {
+                FutureTask<Void> future = new FutureTask<>(chatTask, null);
+                execution.set(future);
+                if (terminal.get()) future.cancel(true);
+                chatRequestExecutor.execute(future);
+            }
+        } catch (RejectedExecutionException rejected) {
+            FutureTask<Void> pending = execution.get();
+            if (pending != null) pending.cancel(false);
+            logger.warn("Chat SSE request rejected by bounded executor: requestId={}, queueCapacityExceeded=true",
+                    requestId.get());
+            if (terminal.compareAndSet(false, true)) {
+                boolean errorDelivered = sendTerminal(emitter, "error", Map.of(
+                        "message", "Chat service is busy; please retry."));
+                logger.info("Chat SSE rejected request handled: requestId={}, errorEventDelivered={}",
+                        requestId.get(), errorDelivered);
+                emitter.complete();
+            }
+        }
         return emitter;
     }
 
     private void send(SseEmitter emitter, String event, Object data, AtomicBoolean terminal) {
-        if (terminal.get()) return;
+        if (terminal.get()) throw new java.util.concurrent.CancellationException("Chat stream is no longer writable");
         try {
             emitter.send(SseEmitter.event().name(event).data(data));
         } catch (IOException exception) {
@@ -171,10 +283,41 @@ public class ChatController {
         }
     }
 
+    private void recordFirstEvent(String event, String requestId, AtomicLong firstEventMs, long acceptedNanos) {
+        long elapsed = elapsedMs(acceptedNanos);
+        if (firstEventMs.compareAndSet(-1, elapsed)) {
+            logger.info("Chat SSE first event observed: requestId={}, event={}, elapsedMs={}",
+                    requestId, event, elapsed);
+        }
+    }
+
+    private long observedOrMissing(AtomicLong value) {
+        return value.get();
+    }
+
+    private long elapsedMs(long startedNanos) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
+    }
+
     private long userId(HttpServletRequest request) {
         AuthUser user = (AuthUser) request.getAttribute(BearerAuthenticationFilter.USER_ATTRIBUTE);
         if (user == null) throw new IllegalStateException("Authenticated user is required");
         return user.userId();
+    }
+
+    private ConversationHistoryService.Turn authorizedTurn(ConversationHistoryService.Turn turn) {
+        if (documents == null || turn.sources().isEmpty()) return turn;
+        List<HistoricalSource> sources = turn.sources().stream().map(citation -> {
+            if (!citation.available() || citation.source() == null) return citation;
+            if (documents.findDocument(citation.source().documentId()).isPresent()) return citation;
+            return new HistoricalSource(citation.number(), false, "DOCUMENT_UNAVAILABLE", null);
+        }).toList();
+        return new ConversationHistoryService.Turn(turn.question(), turn.answer(), sources,
+                turn.provenanceKnown());
+    }
+
+    private boolean canDisplayTurn(long userId, ConversationHistoryService.Turn turn) {
+        return documentScopes == null || documentScopes.canReuseTurn(userId, turn);
     }
 
     private String rootCauseType(Throwable failure) {

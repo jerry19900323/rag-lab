@@ -16,7 +16,7 @@ All request and response bodies use UTF-8. JSON timestamps use ISO 8601 UTC form
 
 ## Authentication
 
-The captcha and login endpoints and all `/api/health/**` endpoints are public. Every other `/api/**`
+The captcha and login endpoints and all `/api/health/**` endpoints are public. Every other `/api/**`Knowledge base 和 Mode 是必选项
 endpoint requires an opaque Redis-backed bearer token:
 
 ```http
@@ -53,9 +53,9 @@ Expected failures use this JSON shape:
 | --- | --- |
 | `400 Bad Request` | Invalid request, captcha, file, chunk settings, or pagination. |
 | `401 Unauthorized` | Missing/invalid session or incorrect username/password. |
-| `403 Forbidden` | The authenticated user is not an administrator for a protected management action. |
-| `404 Not Found` | The requested document or model connection does not exist. |
-| `409 Conflict` | The same logical document is already being indexed or deleted. |
+| `403 Forbidden` | The user lacks administrator rights or the required knowledge-base read/maintain grant. |
+| `404 Not Found` | The requested document, department, user, knowledge base, or model connection does not exist. |
+| `409 Conflict` | A name already exists or the same logical document is already being indexed or deleted. |
 | `502 Bad Gateway` | Elasticsearch failed while storing, searching, or deleting document chunks. |
 | `503 Service Unavailable` | A health-checked dependency is unavailable. |
 
@@ -91,21 +91,46 @@ Offsets refer to normalized content after optional UTF-8 BOM removal and line-en
 | `POST` | `/api/auth/login` | Public | Validate captcha and credentials and create a session. |
 | `GET` | `/api/auth/me` | Bearer | Return the current user. |
 | `POST` | `/api/auth/logout` | Bearer | Revoke the current session. |
+| `POST` | `/api/auth/password/change` | Bearer | Change the signed-in user's password and invalidate all existing sessions. |
+| `GET` | `/api/departments` | Bearer | List departments for selectors. |
+| `POST` | `/api/departments` | Admin bearer | Create a department. |
+| `PUT` | `/api/departments/{departmentId}` | Admin bearer | Rename or enable/disable a department. |
+| `DELETE` | `/api/departments/{departmentId}` | Admin bearer | Delete a department only after user assignments and knowledge-base grants are removed. |
+| `GET` | `/api/admin/users` | Admin bearer | List users and their department assignments. |
+| `POST` | `/api/admin/users` | Admin bearer | Create an internal user. |
+| `PUT` | `/api/admin/users/{userId}` | Admin bearer | Change display name and role. |
+| `PUT` | `/api/admin/users/{userId}/status` | Admin bearer | Enable or disable a user. |
+| `PUT` | `/api/admin/users/{userId}/department` | Admin bearer | Assign a department. |
+| `POST` | `/api/admin/users/{userId}/password/reset` | Admin bearer | Reset password and invalidate existing sessions. |
+| `GET` | `/api/knowledge-bases` | Bearer | List readable libraries; admins see all. |
+| `GET` | `/api/knowledge-bases/{knowledgeBaseId}` | Bearer | Get one library and its grants. |
+| `POST` | `/api/knowledge-bases` | Admin bearer | Create a library. |
+| `PUT` | `/api/knowledge-bases/{knowledgeBaseId}` | Admin bearer | Edit its name, description, review status, and institution grants. |
+| `DELETE` | `/api/knowledge-bases/{knowledgeBaseId}` | Admin bearer | Delete an empty, non-default knowledge base. |
+| `PUT` | `/api/knowledge-bases/{knowledgeBaseId}/authorization` | Admin bearer | Replace its read and maintain policy. |
 | `POST` | `/api/documents/preview` | Bearer | Parse and chunk without persistence. |
 | `POST` | `/api/documents/index` | Bearer | Parse, chunk, and persist a document generation. |
+| `POST` | `/api/documents/index/async` | Bearer | Validate and prepare a file, then queue model analysis and indexing. |
+| `GET` | `/api/documents/replacement-targets` | Bearer | Search documents in maintainable knowledge bases by filename. |
+| `POST` | `/api/documents/{documentId}/index/async` | Maintain grant | Replace one selected, existing document asynchronously. |
+| `GET` | `/api/documents/index-jobs/{jobId}` | Bearer | Inspect an asynchronous upload job when needed. |
 | `GET` | `/api/documents` | Bearer | List indexed documents. |
 | `GET` | `/api/documents/{documentId}` | Bearer | Get document metadata. |
+| `PUT` | `/api/documents/{documentId}/knowledge-base` | Maintain grant on both bases | Move a document to another knowledge base; update only its MySQL binding. |
 | `GET` | `/api/documents/{documentId}/ingestions` | Bearer | List ingestion attempts. |
-| `DELETE` | `/api/documents/{documentId}` | Admin bearer | Delete an indexed document, its chunks, and ingestion history. |
+| `POST` | `/api/documents/{documentId}/summary/rebuild` | Maintain grant | Rebuild a document summary. |
+| `DELETE` | `/api/documents/{documentId}` | Maintain grant | Delete an indexed document, its chunks, and ingestion history. |
 | `POST` | `/api/web-pages/preview` | Bearer | Fetch public HTML pages and preview chunks. |
 | `POST` | `/api/web-pages/index` | Bearer | Fetch public HTML pages and persist their chunks. |
 | `GET` | `/api/search` | Bearer | Search indexed chunks by configured embeddings, or by keyword when no embedding model is configured. |
+| `POST` | `/api/search/test` | Bearer | Run a scoped document retrieval test without storing a conversation or generating a final answer. |
 | `POST` | `/api/chat/ask` | Bearer | Generate a single chat reply or a document-grounded answer. |
 | `POST` | `/api/chat/ask/stream` | Bearer | Stream retrieval progress, sources, and model tokens as SSE. |
 | `POST` | `/api/chat/conversations` | Bearer | Start a new conversation and return its ID. |
 | `GET` | `/api/chat/conversations` | Bearer | List the current user's active conversations. |
+| `GET` | `/api/chat/conversations/page` | Bearer | Page through active conversations, most recently updated first, with question previews. |
 | `GET` | `/api/chat/conversations/{conversationId}/messages` | Bearer | Read the stored turns of one conversation. |
-| `GET` | `/api/chat/conversations/{conversationId}/messages/page` | Bearer | Page through all completed turns within the conversation's lifetime. |
+| `GET` | `/api/chat/conversations/{conversationId}/messages/page` | Bearer | Page through completed turns; optional `order=newest` returns the most recent turns first. |
 | `GET` | `/api/chat/conversations/{conversationId}/traces` | Bearer | Review recent question execution traces. |
 | `DELETE` | `/api/chat/conversations/{conversationId}` | Bearer | Delete one conversation and its stored turns. |
 | `GET` | `/api/admin/model-providers` | Admin bearer | List supported provider presets and purposes. |
@@ -113,7 +138,7 @@ Offsets refer to normalized content after optional UTF-8 BOM removal and line-en
 | `GET` | `/api/admin/model-connections` | Admin bearer | List saved connections, including API keys for editing. |
 | `POST` | `/api/admin/model-connections` | Admin bearer | Save a provider connection; Cloudflare also saves its selected model ID and usage type. |
 | `PUT` | `/api/admin/model-connections/{id}` | Admin bearer | Edit or disable a connection. |
-| `DELETE` | `/api/admin/model-connections/{id}` | Admin bearer | Delete a connection and clear its purpose assignments. |
+| `DELETE` | `/api/admin/model-connections/{id}` | Admin bearer | Delete a connection only after its purpose assignments are cleared or reassigned. |
 | `GET` | `/api/admin/model-connections/{id}/models` | Admin bearer | Load a live provider model list. |
 | `POST` | `/api/admin/model-connections/{id}/test` | Admin bearer | Test provider catalog access. |
 | `GET` | `/api/admin/model-assignments` | Admin bearer | Read model selection for each purpose. |
@@ -177,12 +202,13 @@ Status: `200 OK`
 {
   "accessToken": "BafDq4f0yY7sV3dQzXv8YlZp1q6WmA9N2kR5tU8xC0E",
   "tokenType": "Bearer",
-  "expiresInSeconds": 28800,
+  "expiresInSeconds": 43200,
   "user": {
     "userId": 1,
     "username": "admin",
     "displayName": "Administrator",
-    "role": "ADMIN"
+    "role": "ADMIN",
+    "departmentId": null
   }
 }
 ```
@@ -191,6 +217,10 @@ Status: `200 OK`
 | --- | --- | --- |
 | `400` | Captcha missing, incorrect, expired, or already used. | `The captcha is invalid or has expired` |
 | `401` | User does not exist, is disabled, or password is incorrect. | `The username or password is incorrect` |
+
+The server creates a random opaque Bearer token in Redis on successful login. Its default TTL is
+12 hours (`43200` seconds), configurable with `AUTH_SESSION_TTL`. The response reports the actual
+configured TTL in `expiresInSeconds`. The TTL is fixed from creation; requests do not extend it.
 
 ```shell
 curl -X POST http://localhost:8080/api/auth/login \
@@ -212,9 +242,14 @@ Status: `200 OK`
   "userId": 1,
   "username": "admin",
   "displayName": "Administrator",
-  "role": "ADMIN"
+  "role": "ADMIN",
+  "departmentId": null
 }
 ```
+
+`departmentId` is a UUID or `null` for an account not assigned to a department. Login returns
+the same user profile under `user`. Refresh `/api/auth/me` after an administrator changes the
+user's department or role; the server checks the current account on every authenticated request.
 
 ### Logout
 
@@ -231,6 +266,207 @@ Status: `204 No Content`
 curl -X POST http://localhost:8080/api/auth/logout \
   -H 'Authorization: Bearer session-token'
 ```
+
+### Change the signed-in user's password
+
+This endpoint checks the current password against the user's MySQL BCrypt hash, stores a hash of
+the new password, and increments the account session version. The current token and all other
+existing tokens for this user become invalid; the frontend should clear its token and return to
+login after success. An administrator can separately reset another user's password using the
+management endpoint below.
+
+```http
+POST /api/auth/password/change
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+```
+
+```json
+{"currentPassword":"current-password","newPassword":"new-long-password"}
+```
+
+`currentPassword` must be nonblank. `newPassword` must contain at least 6 characters. Status:
+`204 No Content`, with an empty response body. A missing or expired token returns `401`; an
+incorrect current password or invalid new password returns `400` with the common `error` body.
+
+```shell
+curl -X POST http://localhost:8080/api/auth/password/change \
+  -H 'Authorization: Bearer session-token' -H 'Content-Type: application/json' \
+  -d '{"currentPassword":"current-password","newPassword":"new-long-password"}'
+```
+
+## Departments, Users, and Knowledge-Base Authorization
+
+All endpoints in this section require `Authorization: Bearer <accessToken>`. Only
+`GET /api/departments` and the knowledge-base read endpoints are available to ordinary authenticated
+users. All writes and `/api/admin/users` reads require `role: "ADMIN"`; a direct unauthorized call
+returns `403 {"error":"..."}`. The UI should use `/api/auth/me` to choose which controls to show,
+but the server is authoritative. IDs for departments and knowledge bases are UUID strings.
+
+### Frontend management flow and policy
+
+1. On sign-in, use `/api/auth/me` for `role` and `departmentId`; load `/api/departments` for labels.
+2. On the admin page, load `/api/admin/users` and `/api/knowledge-bases`. Create or edit
+   departments and assign each user a department. The knowledge-base Create/Edit form includes
+   name, description, company-readable flag, review status (`legacyReviewRequired`), and
+   read/maintain institution grants. Submit the
+   full form in one POST or PUT; there is no separate Authorization button. Refresh after save.
+3. On document upload, web import, document list, and chat pages, load `/api/knowledge-bases`.
+   Use `canRead` for read selection and `canMaintain` for upload, summary rebuild, and delete
+   controls. Administrators have `canRead: true` and `canMaintain: true` on every library,
+   including libraries marked `legacyReviewRequired: true`. Show the review status in the
+   management list.
+
+`companyReadable: true` grants content read to active internal users, including users with no
+department. For ordinary users, an active department with a `READ` or `MAINTAIN` grant can read;
+only `MAINTAIN` grants upload, web indexing, summary rebuild, and delete. Active administrators
+bypass department grants and review status for all content operations. Disabled departments do not
+confer grants to ordinary users; disabled users cannot authenticate. Department reassignment or policy changes affect the
+next request without requiring a new login. Existing documents belong to the default library,
+named `Default Knowledge Base`
+(`00000000-0000-0000-0000-000000000000`). That library starts with
+`legacyReviewRequired: true`: ordinary users cannot read or maintain the default library until an
+administrator sets the review status to `false`. Administrators can access it immediately. New
+libraries start private for ordinary users except for grants supplied in the Create request.
+
+### Departments
+
+`GET /api/departments` returns `200 OK` and a JSON array, possibly `[]`, ordered by name. This
+read endpoint requires a bearer token but not admin role. Each entry has:
+
+```json
+{"departmentId":"11111111-1111-4111-8111-111111111111","name":"Finance","status":"ACTIVE","createdAt":"2026-11-28T10:00:00Z","updatedAt":"2026-11-28T10:00:00Z"}
+```
+
+| Method and path | Admin JSON request | Success | Validation and errors |
+| --- | --- | --- | --- |
+| `POST /api/departments` | `{"name":"Finance"}` | `201 Created`, department object | Name must be nonblank, 1–120 characters after trimming; duplicate name `409`. |
+| `PUT /api/departments/{departmentId}` | `{"name":"Finance","status":"DISABLED"}` | `200 OK`, updated department object | Both fields required; status `ACTIVE` or `DISABLED`; unknown ID `404`, duplicate name `409`, invalid input `400`. |
+| `DELETE /api/departments/{departmentId}` | No body | `204 No Content`, empty body | Admin only. Unknown ID `404`; blank ID `400`. If users or knowledge-base grants still reference the department, `409` with an actionable `error`. |
+
+Deletion never removes users or knowledge-base grants automatically. Disabled users count as
+assigned users, and grants on disabled departments still count. A grant is counted once per
+knowledge base even if both `READ` and `MAINTAIN` exist. For example, with two assigned users
+and grants on one knowledge base, the server returns:
+
+```http
+HTTP/1.1 409 Conflict
+Content-Type: application/json
+```
+
+```json
+{"error":"This department still has 2 assigned users and authorization grants on 1 knowledge base. First unassign or reassign the users and remove this department from those knowledge base policies before deleting it."}
+```
+
+Frontend deletion flow: show Delete beside each department and ask for confirmation. Call the
+DELETE endpoint without a body. On `204`, remove it from the list and refresh department
+selectors. On `409`, keep the row and display `error` verbatim; guide the administrator to use
+`PUT /api/admin/users/{userId}/department` with another department ID or `null` for each user,
+then update each affected library using
+`PUT /api/knowledge-bases/{knowledgeBaseId}/authorization` without that department in either
+grant array. On `404`, refresh the list. On other errors, keep the row and show the API error.
+Disabling a department via PUT immediately removes its grants from effective access without
+deleting users or stored grants. `GET` includes disabled entries; show their status in selectors.
+
+```shell
+curl -H 'Authorization: Bearer session-token' http://localhost:8080/api/departments
+curl -X POST http://localhost:8080/api/departments \
+  -H 'Authorization: Bearer session-token' -H 'Content-Type: application/json' \
+  -d '{"name":"Finance"}'
+```
+
+### Users and department assignment
+
+`GET /api/admin/users` returns `200 OK` and an array ordered by `userId`, including disabled
+accounts. Every user response from the endpoints below has this shape; password hashes and tokens
+are never returned:
+
+```json
+{"userId":2,"username":"alice","displayName":"Alice","status":"ACTIVE","role":"USER","departmentId":"11111111-1111-4111-8111-111111111111","accountSource":"INTERNAL","createdAt":"2026-11-28T10:00:00Z","updatedAt":"2026-11-28T10:00:00Z"}
+```
+
+| Method and path | Admin JSON request | Success | Validation and errors |
+| --- | --- | --- | --- |
+| `POST /api/admin/users` | `{"username":"alice","displayName":"Alice","password":"a-long-password","role":"USER","departmentId":"11111111-1111-4111-8111-111111111111"}` | `201 Created`, user object | Username 3–64 ASCII letters, digits, `.`, `_`, `-`; display name 1–128 characters; password at least 6 characters; role `USER` or `ADMIN`; department must exist and be active if supplied. Duplicate username `409`; invalid fields `400`, unknown department `404`. |
+| `PUT /api/admin/users/{userId}` | `{"displayName":"Alice Chen","role":"ADMIN"}` | `200 OK`, user object | Both fields required; unknown user `404`, invalid fields `400`. |
+| `PUT /api/admin/users/{userId}/status` | `{"status":"DISABLED"}` | `200 OK`, user object | `ACTIVE` or `DISABLED`; unknown user `404`, invalid status `400`. Disabling blocks the user's next authenticated request. |
+| `PUT /api/admin/users/{userId}/department` | `{"departmentId":"11111111-1111-4111-8111-111111111111"}` | `200 OK`, user object | Department must exist and be active if supplied; unknown user/department `404`, inactive department `400`. The current implementation also accepts `null` to clear the assignment. |
+| `POST /api/admin/users/{userId}/password/reset` | `{"password":"a-new-long-password"}` | `204 No Content`, empty body | Password at least 6 characters; unknown user `404`, invalid password `400`. Existing bearer sessions become invalid. |
+
+There is no single-user GET or user delete endpoint. Use the list response for edit forms.
+
+```shell
+curl -H 'Authorization: Bearer session-token' http://localhost:8080/api/admin/users
+curl -X PUT http://localhost:8080/api/admin/users/2/department \
+  -H 'Authorization: Bearer session-token' -H 'Content-Type: application/json' \
+  -d '{"departmentId":"11111111-1111-4111-8111-111111111111"}'
+```
+
+### Knowledge bases and authorization
+
+`GET /api/knowledge-bases` returns `200 OK` and a JSON array. Ordinary users see only readable
+bases; admins see all, including the default base marked for review.
+`GET /api/knowledge-bases/{knowledgeBaseId}` returns `200 OK` for a visible base, `403` for a base that
+exists but is not readable by a non-admin, and `404` for an unknown ID. Both read responses use
+this view (timestamps are ISO 8601 UTC):
+
+```json
+{"knowledgeBaseId":"22222222-2222-4222-8222-222222222222","name":"Policies","description":"Company policies","createdAt":"2026-11-28T10:00:00Z","updatedAt":"2026-11-28T10:00:00Z","companyReadable":false,"legacyReviewRequired":false,"readDepartmentIds":["11111111-1111-4111-8111-111111111111"],"maintainDepartmentIds":[],"canRead":true,"canMaintain":false,"canManageAuthorization":false}
+```
+
+The example above is an ordinary user's view. `canRead` and `canMaintain` are calculated for the
+current caller. Both are always `true` for an
+active administrator, even without a department or when `legacyReviewRequired` is `true`. For
+ordinary users, the department ID arrays describe saved grants; use `GET /api/departments` to
+resolve names. A `MAINTAIN` grant implies read access even when the department is absent from
+`readDepartmentIds`.
+
+| Method and path | Admin JSON request | Success | Validation and errors |
+| --- | --- | --- | --- |
+| `POST /api/knowledge-bases` | `{"name":"Policies","description":"Company policies","companyReadable":false,"legacyReviewRequired":false,"readDepartmentIds":[],"maintainDepartmentIds":["11111111-1111-4111-8111-111111111111"]}` | `201 Created`, knowledge-base object without capability flags | One transaction creates the base and saves its review status and grants. Name 1–120 characters; description at most 1000; `companyReadable` required for the combined form; omitted `legacyReviewRequired` defaults to `false`; grant IDs must be active departments. Duplicate name `409`, invalid input `400`, unknown department `404`. The old name-only request remains supported and creates a private base without grants. |
+| `PUT /api/knowledge-bases/{knowledgeBaseId}` | Same complete body as POST | `200 OK`, knowledge-base object without capability flags | One transaction updates name, description, review status and read/maintain grants. Omitted `legacyReviewRequired` preserves the current status; omitted or `null` arrays clear grants. Unknown base/department `404`, duplicate name `409`, invalid input `400`. The old name-and-description-only request remains supported and preserves the review status. |
+| `DELETE /api/knowledge-bases/{knowledgeBaseId}` | No body | `204 No Content`, empty body | Admin only. The default base and any base containing documents return `409`; the latter includes the bound document count and instructs the caller to move or delete them. Unknown ID `404`; malformed ID `400`. Department grants are removed with the base. |
+| `PUT /api/knowledge-bases/{knowledgeBaseId}/authorization` | `{"companyReadable":false,"readDepartmentIds":["11111111-1111-4111-8111-111111111111"],"maintainDepartmentIds":[]}` | `200 OK`, knowledge-base object without capability flags | `companyReadable` required. The review status is preserved. Both arrays replace the old grants; omit or send `null` to clear. IDs must be UUIDs of active departments; malformed/inactive ID `400`, unknown department/base `404`. |
+
+For a knowledge base with two documents, the deletion response is `409 Conflict`:
+
+```json
+{"error":"This knowledge base still has 2 bound documents. Move them to another knowledge base or delete them before deleting this knowledge base."}
+```
+
+The write response has `knowledgeBaseId`, `name`, `description`, `createdAt`, `updatedAt`,
+`companyReadable`, `legacyReviewRequired`, `readDepartmentIds`, and `maintainDepartmentIds`.
+After any write, refetch the GET view to get fresh capability flags. A review status of `true`
+blocks ordinary users' read and maintenance even when grants are present. The separate
+`PUT /api/knowledge-bases/{knowledgeBaseId}/authorization` remains available for existing API
+clients, but the management UI uses the combined Create/Edit form. Delete is available only for
+empty, non-default bases; it never deletes documents. Move a document with
+`PUT /api/documents/{documentId}/knowledge-base`; uploading with the same `documentId` and a
+different `knowledgeBaseId` is rejected.
+
+```shell
+curl -H 'Authorization: Bearer session-token' http://localhost:8080/api/knowledge-bases
+curl -X PUT http://localhost:8080/api/knowledge-bases/22222222-2222-4222-8222-222222222222/authorization \
+  -H 'Authorization: Bearer session-token' -H 'Content-Type: application/json' \
+  -d '{"companyReadable":false,"readDepartmentIds":["11111111-1111-4111-8111-111111111111"],"maintainDepartmentIds":[]}'
+curl -X DELETE http://localhost:8080/api/knowledge-bases/22222222-2222-4222-8222-222222222222 \
+  -H 'Authorization: Bearer session-token'
+```
+
+### Permission errors on content APIs
+
+All document reads, ingestion-history reads, passage search, and document-grounded chat use the
+current caller's readable bases. Upload, web indexing, summary rebuild, and delete require
+`MAINTAIN` on the target base. If a caller supplies an existing but unauthorized base or document,
+the server returns `403`; unknown IDs return `404`. When no selector is supplied, search and chat
+use only the caller's authorized documents; an empty scope yields no search results, not a global
+search. Previous conversation turns whose sources are no longer readable are excluded from reused
+history and message views. Page controls should reflect current `canRead`/`canMaintain` flags and
+handle `403` after grants change. Content permissions are checked server-side on each request.
+
+The schema is created by Flyway on application startup: V11 creates libraries and attaches
+existing documents to the default base; V12 creates departments, user department/session fields,
+library policy fields, and department grants. A frontend does not create these tables.
 
 ## Health API
 
@@ -286,7 +522,10 @@ GET /api/health/infrastructure
 
 Supported formats are TXT, Markdown, PDF, DOCX, PPTX, XLSX, HTML, and HTM. Text formats must use
 UTF-8. PDFs must contain a text layer; OCR is not currently provided. Legacy `.doc`, `.ppt`, and
-`.xls` files are not supported. The default maximum multipart request size is 5 MB.
+`.xls` files are not supported. The maximum document file size is 50 MB (50 MiB); the
+multipart request limit is 51 MB to allow room for form fields and multipart boundaries.
+Oversized uploads return `413 Payload Too Large` with
+`{"error":"Upload exceeds the 50 MB file or 51 MB request limit"}`.
 
 Document types include `TEXT`, `MARKDOWN`, `PDF`, `DOCX`, `PPTX`, `XLSX`, and `HTML`.
 
@@ -302,7 +541,7 @@ Content-Type: multipart/form-data
 
 | Form field | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
-| `file` | file | Yes | None | Supported, non-empty file; maximum request size 5 MB. |
+| `file` | file | Yes | None | Supported, non-empty file; maximum file size 50 MB. |
 | `maxCharacters` | integer | No | `800` | Between `100` and `10000`. |
 | `overlapCharacters` | integer | No | `100` | Non-negative and smaller than `maxCharacters`. |
 
@@ -430,6 +669,7 @@ Content-Type: multipart/form-data
 | --- | --- | --- | --- | --- |
 | `file` | file | Yes | None | Same constraints as preview. |
 | `documentId` | string | No | Generated ID | Trimmed; maximum 200 characters. Reusing an ID replaces its current ES generation. |
+| `knowledgeBaseId` | UUID string | No | Default knowledge base for a new document | Target base. Ordinary users require `MAINTAIN`; administrators can use any base. If `documentId` already exists and this field is omitted, its existing base is used. Supplying a different base for an existing document returns `400`. |
 | `maxCharacters` | integer | No | `800` | Between `100` and `10000`. |
 | `overlapCharacters` | integer | No | `100` | Non-negative and smaller than `maxCharacters`. |
 
@@ -444,6 +684,7 @@ Status: `201 Created`
   "documentHash": "43c5f6a7b8c9d0e1...",
   "characterCount": 1240,
   "chunkCount": 2,
+  "knowledgeBaseId": "22222222-2222-4222-8222-222222222222",
   "summary": "Project notes describing access approval and staff responsibilities.",
   "summaryStatus": "GENERATED",
   "summaryCoverage": "FULL",
@@ -460,8 +701,102 @@ Status: `201 Created`
 curl -X POST http://localhost:8080/api/documents/index \
   -H 'Authorization: Bearer session-token' \
   -F 'file=@notes.md' \
+  -F 'knowledgeBaseId=22222222-2222-4222-8222-222222222222' \
   -F 'documentId=company-handbook'
 ```
+
+### Asynchronous Document Upload
+
+`POST /api/documents/index/async` accepts the same multipart fields and authorization rules as
+`POST /api/documents/index`. It hashes, parses, validates, and chunks the file during the request,
+then queues Metadata extraction, summary generation, Embedding, Elasticsearch publication, and
+the MySQL completion update. Before returning `202`, it creates the document and ingestion records
+with `PROCESSING` status. The request returns after the job is accepted; `202` does **not** mean the
+document is searchable. The synchronous endpoint above remains available.
+
+Hashing, parsing, and Chunk splitting still run in the upload request, so their time is included
+before `202`. The model calls and index publication, which normally dominate processing time,
+run in the background.
+
+```http
+POST /api/documents/index/async
+Authorization: Bearer <accessToken>
+Content-Type: multipart/form-data
+```
+
+```http
+HTTP/1.1 202 Accepted
+Location: /api/documents/index-jobs/11111111-1111-4111-8111-111111111111
+```
+
+```json
+{"jobId":"11111111-1111-4111-8111-111111111111","status":"QUEUED","documentId":"doc-8b0a9db7","ingestionId":"ing-5ee39f20","knowledgeBaseId":"22222222-2222-4222-8222-222222222222","error":null,"submittedAt":"2026-12-10T10:00:00Z","startedAt":null,"finishedAt":null}
+```
+
+`GET /api/documents/index-jobs/{jobId}` is available for troubleshooting but is not required for
+the document list. The job owner or an
+administrator can read its status; other users receive `404`. Status is `QUEUED`, `RUNNING`,
+`SUCCEEDED`, or `FAILED`. `documentId` and `ingestionId` are allocated when the job is accepted.
+On failure, `error` contains a safe summary; inspect
+server logs using `jobId` for details. A missing or expired job returns `404`. Job records expire
+after 24 hours by default (`RAG_INDEX_ASYNC_JOB_TTL`). A full worker queue returns `503` and does
+not accept the upload. The default pool has two workers and 16 waiting jobs, configurable with
+`RAG_INDEX_ASYNC_THREADS` and `RAG_INDEX_ASYNC_QUEUE_CAPACITY`.
+
+For the manual refresh flow, the upload page calls the async endpoint and treats `202` as accepted.
+The user refreshes the document list with `GET /api/documents`; its existing `status` field shows
+`PROCESSING` while queued or running and changes to `COMPLETED` or `FAILED` after background work.
+No automatic polling is needed. The file itself is no longer needed by the client after `202`;
+server-side parsing has already finished. The existing page's synchronous
+`POST /api/documents/index` flow continues to work without changes.
+
+### Search and Replace an Existing Document
+
+The user searches by visible filename and selects a specific result. The client submits that
+result's `documentId`; neither the filename nor the file hash identifies the replacement target.
+Same-name files remain separate documents. The backend rechecks existence and maintenance
+permission when the replacement is submitted.
+
+```http
+GET /api/documents/replacement-targets?document=handbook&page=0&size=20
+Authorization: Bearer <accessToken>
+```
+
+The response is the same paginated `DocumentSummary` shape as `GET /api/documents`, but only
+documents in knowledge bases the caller can **maintain** are returned. `document` is an optional,
+case-insensitive filename substring; `knowledgeBaseId` can narrow the results to one maintainable
+base. Results include `documentId`, `fileName`, `knowledgeBaseId`, `status`, and `updatedAt`, so
+clients can distinguish duplicate names. Resolve the knowledge base's display name from
+`GET /api/knowledge-bases`. A `PROCESSING` result is visible but cannot be replaced
+until its current ingestion ends; submitting it returns `409`.
+
+```http
+POST /api/documents/{documentId}/index/async
+Authorization: Bearer <accessToken>
+Content-Type: multipart/form-data
+```
+
+Multipart fields: required `file`; optional `maxCharacters` and `overlapCharacters`, with the
+same defaults and limits as `POST /api/documents/index/async`. The knowledge base is taken from
+the selected document. The response is the same `202` job object and `Location` header as the
+new-document async upload. A missing or deleted selected document returns `404`; insufficient
+maintenance permission returns `403`; concurrent ingestion returns `409`. The backend never
+creates a new document through this replacement route.
+
+Each replacement receives a new `ingestionId`. The old `currentIngestionId` stays active while
+the new version is processed. ES writes and refreshes the complete new generation first; the
+MySQL completion transaction then changes `currentIngestionId`, status, summary, and Metadata
+together. Search filters by the current ingestion. A durable cleanup task removes old ES
+generations after a 60-second grace period and retries on failure. If ES staging or the database
+switch fails, the old generation remains current. The old generation's ingestion history remains
+in MySQL, but its ES content is eventually removed and is not a browsable past version.
+
+Frontend integration for replacement: add a filename search that calls the replacement-targets
+endpoint, show filename plus knowledge base and update time to distinguish duplicates, keep the
+selected result's `documentId` internally, and upload the new file to that ID's replacement route.
+Disable selection while `status` is `PROCESSING`. After `202`, show the accepted state and let the
+user manually refresh the document list; no polling is required. New-document upload continues to
+use `POST /api/documents/index/async` without a selected ID.
 
 ### List Documents
 
@@ -475,9 +810,10 @@ Authorization: Bearer <accessToken>
 | `page` | No | `0` | Zero-based page number. |
 | `size` | No | `20` | Page size between `1` and `100`. |
 | `document` | No | None | Case-insensitive substring match against `fileName`. Leading and trailing whitespace is ignored. |
+| `knowledgeBaseId` | No | All readable bases | Restrict to one readable base; an unauthorized existing base returns `403`. |
 
-When `document` is omitted or blank, all documents are returned. Pagination totals always reflect
-the active filter.
+When `document` is omitted or blank, documents from the caller's readable bases are returned.
+Pagination totals reflect both the filename filter and the authorization scope.
 
 Status: `200 OK`
 
@@ -486,6 +822,7 @@ Status: `200 OK`
   "items": [
     {
       "documentId": "company-handbook",
+      "knowledgeBaseId": "22222222-2222-4222-8222-222222222222",
       "fileName": "handbook.pdf",
       "documentType": "PDF",
       "documentHash": "43c5f6a7b8c9d0e1...",
@@ -510,10 +847,47 @@ Status: `200 OK`
 Document status values are `PROCESSING`, `COMPLETED`, or `FAILED`. `summaryStatus` and
 `summaryCoverage` can be `null` for older records until refreshed. `FALLBACK` and `PARTIAL` mean the
 stored summary has incomplete model coverage and should be treated only as a locator.
+After an asynchronous upload is accepted, this same list contains the document with
+`status: "PROCESSING"`; refreshing the list later reads the completed state. If a replacement of an
+already indexed document fails, its previous successful ingestion remains current and the document
+returns to `COMPLETED`; `GET /api/documents/{documentId}/ingestions` shows the failed new attempt.
+
+For a **new** document that has not completed indexing, the list and detail response have the same
+shape. Values already known after parsing are present: `documentId`, `knowledgeBaseId`, `fileName`,
+`documentType`, `documentHash`, `characterCount`, `chunkCount`, `status`, `createdAt`, and `updatedAt`.
+The fields `currentIngestionId`, `summary`, `summaryStatus`, and `summaryCoverage` are `null` until
+indexing completes. Example item immediately after `202`:
+
+```json
+{
+  "documentId": "doc-8b0a9db7",
+  "knowledgeBaseId": "22222222-2222-4222-8222-222222222222",
+  "fileName": "notes.md",
+  "documentType": "MARKDOWN",
+  "documentHash": "43c5f6a7b8c9d0e1...",
+  "characterCount": 1240,
+  "chunkCount": 2,
+  "currentIngestionId": null,
+  "status": "PROCESSING",
+  "summary": null,
+  "summaryStatus": null,
+  "summaryCoverage": null,
+  "createdAt": "2026-12-10T10:00:00Z",
+  "updatedAt": "2026-12-10T10:00:00Z"
+}
+```
+
+After background indexing succeeds, the same row has `status: "COMPLETED"`, the new
+`currentIngestionId`, and generated summary fields. Summary generation can still use its documented
+`PARTIAL` or `FALLBACK` result without failing the whole ingestion. If initial indexing fails,
+`status` becomes `FAILED` and the completion-only fields remain `null`. When replacing an existing
+completed document, the old generation and its summary fields remain visible while the replacement
+is `PROCESSING`; successful completion replaces them together.
 
 ### Rebuild a Document Summary
 
 Regenerates the summary from the current indexed original Chunks without replacing their embeddings.
+Ordinary users require `MAINTAIN` on the document's knowledge base; administrators can rebuild any document summary.
 The operation is safe to repeat and requires a completed ingestion with indexed source text.
 
 ```http
@@ -553,7 +927,9 @@ Authorization: Bearer <accessToken>
 ```
 
 Status: `200 OK`. The response is one document object using the same fields as `items[]` in the list
-response.
+response, including the same `PROCESSING` status and nullable completion-only fields described
+above. It is available immediately after an accepted asynchronous upload. Requires read access to
+its knowledge base; an existing unauthorized document returns `403`.
 
 Status: `404 Not Found` when the ID does not exist:
 
@@ -563,12 +939,50 @@ Status: `404 Not Found` when the ID does not exist:
 }
 ```
 
+### Change a Document's Knowledge Base
+
+This endpoint changes **only** `rag_documents.knowledge_base_id` and its `updated_at` timestamp
+in MySQL. File name, contents, chunks, vectors, summary, and ingestion history remain unchanged.
+Elasticsearch does not store the knowledge-base binding; search scopes use document IDs derived
+from the current MySQL binding. A document must always belong to one knowledge base.
+
+```http
+PUT /api/documents/{documentId}/knowledge-base
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{"knowledgeBaseId":"22222222-2222-4222-8222-222222222222"}
+```
+
+`documentId` is the exact existing document ID; `knowledgeBaseId` is the target knowledge base
+UUID and cannot be null or blank. An ordinary user needs maintenance grants on **both** the current
+and target knowledge bases. Administrators can move documents between any two bases. Sending the current
+knowledge base ID is a successful no-op. The operation shares the document lock used by indexing
+and deletion. The response is `200 OK` with the updated document object, including the new
+`knowledgeBaseId` and `updatedAt`.
+
+| Status | Condition | Frontend behavior |
+| --- | --- | --- |
+| `400` | Missing or invalid target ID, or invalid document ID. | Keep the form open and show `error`. |
+| `403` | An ordinary user lacks a maintenance grant on the source or target base. | Refresh permissions; keep the document unchanged. |
+| `404` | Document or target base no longer exists. | Refresh documents and knowledge-base options. |
+| `409` | The document is being indexed, deleted, or moved; or its binding changed concurrently. | Show `error`, refresh the document, and allow retry. |
+
+For the Documents list or detail edit form, display document ID, file name, status, and current
+knowledge base as read-only context. Offer a target selector containing only bases with
+`canMaintain: true`; do not offer an empty value. Submit only `knowledgeBaseId`. After `200`,
+refresh the document and list; a document moved out of the active knowledge-base filter should
+disappear from that list. If the request fails, preserve the selection and show the API `error`.
+
 ### List Document Ingestions
 
 ```http
 GET /api/documents/{documentId}/ingestions?page=0&size=20
 Authorization: Bearer <accessToken>
 ```
+
+Requires read access to the document's knowledge base; an existing unauthorized document returns
+`403`.
 
 Status: `200 OK`
 
@@ -601,12 +1015,12 @@ failure summary when status is `FAILED`.
 
 Deletes one logical document, all of its indexed chunks, and its MySQL ingestion history. This
 works for both uploaded files and indexed web pages. The service does not retain original upload
-bytes, so there is no separate stored source file to remove. The request requires an active
-administrator session (`user.role === "ADMIN"`).
+bytes, so there is no separate stored source file to remove. An ordinary user requires `MAINTAIN`
+on the document's knowledge base through a department grant; an administrator can delete it.
 
 ```http
 DELETE /api/documents/{documentId}
-Authorization: Bearer <adminAccessToken>
+Authorization: Bearer <accessToken>
 ```
 
 `documentId` is the exact ID returned by `POST /api/documents/index`,
@@ -620,7 +1034,7 @@ appear in `/api/search`.
 | Status | Condition | Frontend behavior |
 | --- | --- | --- |
 | `401` | No valid login session. | Return to login. |
-| `403` | The user is not an administrator. | Hide the delete action; show access denied if attempted directly. |
+| `403` | The user lacks `MAINTAIN` on this document's base. | Hide the delete action; show access denied if attempted directly. |
 | `404` | The document no longer exists. | Refresh the list and remove the stale row. |
 | `409` | The document is being indexed or another delete holds its lock. | Keep the row and offer retry after the operation ends. |
 | `502` | Elasticsearch did not delete all chunks. | Keep the row and show the error; metadata is retained so the request can be retried. |
@@ -636,7 +1050,7 @@ the client explicitly supplies the same `documentId`.
 | Page | When to show Delete | On confirm | On success |
 | --- | --- | --- | --- |
 | Document upload page | After indexing returns `201` and a `documentId`, show Delete on the indexed result card or its document list row. | Show the filename and a permanent-deletion warning; disable the button while the request runs. | Clear the indexed result and refresh the document list/count. |
-| Document management list or detail | For an indexed document row/detail viewed by an administrator. | Use that row's `documentId`; preserve current filter/page while loading. | Refresh the list; if the current page becomes empty, move to the previous page. Close a deleted detail view. |
+| Document management list or detail | For an indexed document row/detail in a base with `canMaintain: true`. | Use that row's `documentId`; preserve current filter/page while loading. | Refresh the list; if the current page becomes empty, move to the previous page. Close a deleted detail view. |
 | Search results | Only if that page intentionally offers document management actions. | Explain that deleting one document removes all its search hits. | Refresh the results for the same query. |
 | Web page import result/list | After web indexing returns `201` with `document.documentId`. | Explain that this removes the local index and metadata, not the remote website. | Remove the imported item and refresh document/search lists. |
 
@@ -698,7 +1112,8 @@ Both endpoints use the same request body:
   "maxPages": 10,
   "documentId": null,
   "maxCharacters": 800,
-  "overlapCharacters": 100
+  "overlapCharacters": 100,
+  "knowledgeBaseId": "22222222-2222-4222-8222-222222222222"
 }
 ```
 
@@ -710,6 +1125,7 @@ Both endpoints use the same request body:
 | `documentId` | string or null | No | Generated ID | Used by indexing; maximum 200 characters. |
 | `maxCharacters` | integer | No | `800` | Between `100` and `10000`. |
 | `overlapCharacters` | integer | No | `100` | Non-negative and smaller than `maxCharacters`. |
+| `knowledgeBaseId` | UUID string or null | No | Default base for new indexed document | Used by `/index`; ordinary users require `MAINTAIN`, while administrators can use any base. If reusing a document ID and omitted, its existing base is used. A different base for an existing document returns `400`. Preview does not persist or authorize a target base. |
 
 Pagination discovery first checks `rel="next"`, then common next-link labels including `Next`,
 `Next page`, and `下一页`. Only links with the same scheme, host, and effective port as the first
@@ -795,6 +1211,7 @@ Status: `201 Created`
   ],
   "document": {
     "documentId": "doc-8b0a9db7",
+    "knowledgeBaseId": "22222222-2222-4222-8222-222222222222",
     "ingestionId": "ing-5ee39f20",
     "fileName": "example.com.html",
     "documentType": "HTML",
@@ -1086,25 +1503,29 @@ Authorization: Bearer <adminAccessToken>
 
 `id` is the `connectionId` from `GET /api/admin/model-connections`. The request has no body.
 Status: `204 No Content`, with an empty body. The connection and its encrypted API key are
-removed from MySQL. Any usage assignment referencing this
-connection is cleared in the same database transaction; those assignments remain in the list
-with `connectionId: null` and `modelId: null`. Other connections and assignments are unchanged.
+removed from MySQL only when no usage assignment references it. If any purposes are still
+assigned, the server returns `409 Conflict` with an `error` naming the purposes and telling the
+caller to unassign or reassign them first. Other connections and assignments are unchanged.
+
+```json
+{"error":"This model connection is still assigned to ANSWER, ROUTING. Unassign or reassign these purposes before deleting the connection."}
+```
 This deletes **our saved connection only**; it does not revoke the provider API key at the
 provider or delete any remote model.
 
 On the AI configuration page, display Delete beside each saved connection. Before calling it,
-find matching entries in `GET /api/admin/model-assignments` and show their purpose names in the
-confirmation dialog, for example: “Deleting Main OpenAI account will also clear ANSWER and
-ROUTING.” Disable the row's actions during the request. After `204`, remove the row, clear the
-selected connection and model dropdown, and refetch assignments so each affected purpose shows
-“Not configured.” If the request fails, keep the row and selections unchanged.
+find matching entries in `GET /api/admin/model-assignments`. If any are bound, prompt the user
+to unassign or reassign those purposes before deleting. Disable the row's actions during the
+request. After `204`, remove the row and clear the selected connection and model dropdown.
+If the request fails, keep the row and selections unchanged and display the API `error`.
 
 | Status | Condition | Frontend behavior |
 | --- | --- | --- |
 | `401` | No valid login session. | Return to login. |
 | `403` | Logged-in user is not an administrator. | Hide Model Settings or show access denied. |
 | `404` | The connection was already removed. | Refresh connections and assignments. |
-| `503` | MySQL could not complete deletion. | Keep the row and offer retry; assignment clearing is rolled back. |
+| `409` | One or more purposes remain assigned. | Display the API error and guide the user to unassign or reassign them. |
+| `503` | MySQL could not complete deletion. | Keep the row and offer retry. |
 
 ```javascript
 const response = await fetch(`/api/admin/model-connections/${encodeURIComponent(connectionId)}`, {
@@ -1276,6 +1697,667 @@ curl -X PUT http://localhost:8080/api/admin/model-assignments/ANSWER \
 
 ## Chat and Document Answer API
 
+Document retrieval now starts two independent paths when the existing routing decision calls for
+knowledge-base search and the authenticated user has at least one document with a current
+ingestion. The document path retains Profile/Metadata candidate selection and per-document
+keyword/vector Chunk search. The global path searches Chunks directly across the request's
+authorized document IDs and their exact current ingestion IDs, using both keyword and configured
+vector search. Global results can contribute evidence even when no Profile is selected. Both paths
+reuse one request-scoped query embedding for the same retrieval text and model. With no embedding
+assignment, both keyword paths still run. The same behavior applies to `/api/chat/ask`,
+`/api/chat/ask/stream`, and `/api/search/test`; the latter still omits answer generation and can
+skip evidence assessment by request. `GET /api/search` is unchanged.
+
+The global search reads at most `min(10, 2 * topK)` results per channel. Fusion uses each Chunk's
+best rank for keyword and best rank for vector across scoped and global searches, then sums
+`1 / (60 + keywordRank)` and `1 / (60 + vectorRank)` for available signals. Repeated hits from the
+same method contribute once. Identity is `(documentId, ingestionId, chunkIndex)`; score ties use
+that identity in ascending order. At most `2 * topK` fused Chunks enter evidence assessment.
+The existing evidence acceptance and no-evidence rules still apply. A single selected document
+whose scope and version exactly match the global query reuses the global result when both channels
+complete successfully.
+
+Vector answer filtering and the optional low-score recovery are configured on the backend. The
+normal threshold remains `0.8`; recovery is disabled by default. When enabled, the recovery threshold
+defaults to `0.75` and its configured maximum is three candidates. These values apply to the raw ES
+hit `_score` already used by the answer-time vector filter; the application does not convert that
+score. The recovery interval is inclusive at the lower boundary and exclusive at the normal
+threshold: `fallback.min-score <= rawScore < min-score`.
+
+```yaml
+rag:
+  retrieval:
+    vector:
+      min-score: 0.8
+      fallback:
+        enabled: false
+        min-score: 0.75
+        top-k: 3
+```
+
+Set `rag.retrieval.vector.fallback.enabled: true` in `application.yml` to enable the experimental
+recovery. Set it back to `false` to restore the default behavior. Restart the backend after changing
+the configuration. Thresholds must be finite values in `[0.0, 1.0]`, the
+fallback threshold cannot exceed the normal threshold, and `top-k` must be between 1 and 10. The
+effective recovery cap is also limited by the existing fused-candidate limit (`2 * topK`). Recovery
+is considered only in `DIRECT`, when document evidence retrieval is required, normal fusion is empty,
+all keyword channels completed without hits, query embedding succeeded, at least one vector channel
+completed, no normal-threshold vector hit exists, and at least one source-valid raw vector hit is in
+the recovery interval. It does not run for failed/skipped vector retrieval, empty authorization scope,
+keyword hits, existing normal candidates, or `REVIEWED` mode. It reuses current-request results and
+does not issue another ES, embedding, or evidence-review model call.
+
+Trace steps include `global_retrieval_started`, `global_keyword`, `global_vector`,
+`query_embedding`, `retrieval_fusion`, `retrieval_summary`, and `scoped_retrieval` when identical
+work is reused. Retrieval channel steps report execution status, ES call count, request size,
+returned count, `totalHits` with its ES relation where available, actual task duration, vector `k`
+and `numCandidates`, scope/version, and a bounded list of hit identities and raw ES scores.
+`retrieval_fusion` includes bounded candidate-level channel ranks, raw scores, RRF contributions,
+fused score, final rank, threshold statistics, and a diagnostic keyword-only ranking comparison.
+That comparison reuses this request's candidates and does not change production ranking or issue
+additional requests. It is not a separate full keyword-search experiment.
+
+#### Retrieval observability event contract
+
+The event maps below describe the actual backend structure. In a live stream, each map is the `data`
+of an SSE event named `status`. In a persisted execution trace, the same map is one element of
+`steps[]`. The event name is the value of `step`; retrieval statistics are **root-level siblings** of
+`step`, `requestId`, and timing fields. They are not nested under an API property named
+`evidenceDetails`. `evidenceDetails={...}` is only the backend log formatter's label for selected
+event fields.
+
+`global_keyword` and `global_vector` are emitted when Chunk retrieval is requested. With an authorized
+current-version scope, they search that whole scope independently of the Profile or Metadata-selected
+documents. If no global retrieval session can be started, abbreviated skipped channel events report
+`status: NOT_EXECUTED` and a reason. `scoped_keyword` and `scoped_vector` are emitted for each
+selected document/version retrieval; if identical global results are reused, a separate
+`scoped_retrieval` event reports `REUSED_GLOBAL`. An executed query returning no hits is
+`status: COMPLETED` with `count: 0`.
+
+`global_keyword` and `global_vector` use the channel fields below. The scoped channel events use the
+same schema, but normally have `documentId` and `documentVersion` instead of a populated
+`authorizedDocumentVersions` map, and do not include the global `hits` array. When no metric object
+exists, the abbreviated skipped event contains `step`, `channel`, `status`, `esCalled`,
+`esRequestCount`, `count`, `reason`, and `degraded`; fields requiring a concrete query or scope are
+omitted.
+
+| Field | JSON type | Nullable / omission | Meaning and unit |
+| --- | --- | --- | --- |
+| `step`, `channel` | string | Required | Event/channel name: `global_keyword`, `global_vector`, `scoped_keyword`, or `scoped_vector`. |
+| `requestId` | string | Required after Trace enrichment | ID shared by all events in one request. |
+| `scope` | string | Required when a metric exists | `AUTHORIZED_GLOBAL_SCOPE` for global search; `DOCUMENT_SCOPE` for a per-document search. |
+| `documentId`, `documentVersion` | string | Omitted when null | Scoped document and its current `ingestionId` version. |
+| `authorizedDocumentVersions` | object of string to string | Omitted when empty | Bounded map of authorized `documentId` to current `ingestionId`; at most 50 entries. |
+| `authorizedScopeCount` | integer | Required when a metric exists | Number of document/version pairs in the scope before the map display bound. |
+| `authorizedScopeTruncated` | boolean | Required when a metric exists | Whether more than 50 scope pairs were omitted from the map. |
+| `status` | string | Required | `COMPLETED`, `FAILED`, or `NOT_EXECUTED`. |
+| `esCalled` | boolean | Required when a metric exists | Whether this channel issued an ES request. |
+| `esRequestCount` | integer | Required | ES requests made by this channel metric; normally 1, or 0 when skipped. |
+| `requestSize`, `count`, `deduplicatedCount` | integer | Required | Requested page size; ES hits returned after source mapping; distinct stable Chunk identities among those hits. |
+| `totalHits` | integer | Omitted if unavailable/unknown | ES response's total hit value when supplied with a known relation. For kNN, do not interpret this as a count of every corpus item matching a semantic concept. |
+| `totalHitsRelation` | string | Omitted if unavailable | ES relation, typically `Eq` or `Gte`; `UNKNOWN` is represented by omitting both total fields. |
+| `durationMs` | integer | Omitted when not measured | Time spent by this channel task, in milliseconds. |
+| `k`, `numCandidates` | integer | Vector channel only; omitted otherwise | Actual vector query parameters. `numCandidates` is bounded by the implementation and may be greater than `requestSize`. |
+| `reason` | string | Omitted when null | Failure or skip reason, for example `NOT_CONFIGURED`, `QUERY_EMBEDDING_FAILED`, or `NO_SELECTED_SCOPE_DOCUMENTS`. Failure metrics use the exception class, not the full exception text. |
+| `degraded` | boolean | Required when a metric exists | Channel degradation marker. A completed zero-hit request is not itself a failure. |
+| `hits` | array of objects | Successful global channel event only | Up to 50 returned hits, in this channel's rank order. Each has `documentId` (string), `ingestionId` (string), `chunkIndex` (integer), `rank` (integer, one-based), and `rawScore` (number). |
+| `hitDetailsTruncated` | boolean | Successful global channel event only | True when more than 50 hit identities were returned and only the first 50 are shown. |
+| `elapsedMs`, `eventIntervalMs` | integer | Required after Trace enrichment | Request elapsed time and interval since the preceding emitted Trace event, in milliseconds. |
+
+For `query_embedding`, the event is emitted after the request's shared embedding result is observed.
+Global and scoped vector searches reuse that request-scoped result for the same retrieval query and
+embedding model; `embeddingCallCount` is the number of actual embedding calls, not the number of
+searches or consumers waiting for the shared result.
+
+| Field | JSON type | Nullable / omission | Meaning and unit |
+| --- | --- | --- | --- |
+| `step` | string | Required | `query_embedding`. |
+| `requestId` | string | Required after Trace enrichment | Request identifier. |
+| `status` | string | Required | `SUCCESS`, `FAILED`, `NOT_CONFIGURED`, or `PENDING` while the shared vector future is still running. The event is normally emitted after retrieval futures have been joined. |
+| `modelId`, `provider` | string | Omitted when unavailable | Embedding model and provider identifiers; never includes credentials. |
+| `vectorDimensions` | integer | Omitted when unavailable | Number of dimensions in the generated query vector. The vector itself is never returned. |
+| `durationMs`, `queueWaitMs` | integer | Omitted when not measured | Embedding task execution time and time queued before execution, in milliseconds. `durationMs` is not the total wait time of all retrieval consumers. |
+| `embeddingCallCount` | integer | Required | Actual embedding calls made in this request session. |
+| `sharedRequestResult`, `reusedAcrossScopes`, `degraded` | boolean | Required when emitted | Whether the result belongs to the shared request retrieval session; whether selected document scopes reused it; whether embedding was unavailable or failed. |
+| `reason` | string | Omitted when no failure/skip reason | Safe failure category or `NOT_CONFIGURED`; raw inputs and credentials are excluded. |
+| `elapsedMs`, `eventIntervalMs` | integer | Required after Trace enrichment | Request elapsed and event interval, in milliseconds. |
+
+The `retrieval_fusion` event has root-level fields plus a `diagnostics` object. Candidate references
+use `documentId:ingestionId:chunkIndex`; the document version component is the `ingestionId`.
+Ranks are one-based. Missing channel ranks and channel scores are JSON `null`, not rank zero.
+
+| Root / diagnostic field | JSON type | Nullable / omission | Meaning |
+| --- | --- | --- | --- |
+| `step`, `requestId` | string | Required | `retrieval_fusion` and request identifier. |
+| `beforeCount`, `afterCount`, `duplicatesRemoved`, `evidenceCandidateCount`, `globalOutsideSelectedCount` | integer | Required | `beforeCount` is the sum of scoped ranking hit rows and global hit rows; `afterCount` is the limited fused output size; `duplicatesRemoved` is exactly `beforeCount - afterCount` (therefore it also includes rows excluded by the final limit and is not a pure duplicate count); `evidenceCandidateCount` is the fused output size; `globalOutsideSelectedCount` counts output candidates outside the summary-selected document IDs. |
+| `diagnostics.rrfConstant`, `keywordWeight`, `vectorWeight`, `finalLimit` | number / integer | Required | RRF constant 60; current modality weights (both 1.0); maximum selected result count passed to fusion (currently `2 * topK`). |
+| `globalKeywordCount`, `globalVectorRawCount`, `scopedKeywordCount`, `scopedVectorRawCount` | integer | Required | Raw hit counts from each global channel and the scoped channel lists, before cross-scope identity deduplication. |
+| `keywordEffectiveCount`, `vectorEffectiveCount`, `keywordOnlyCount`, `vectorOnlyCount`, `bothCount` | integer | Required | Distinct stable Chunk identities with an effective signal for that modality; modality-exclusive and intersection counts. Vector effective candidates have passed the answer threshold. |
+| `fusedCandidateCount`, `selectedCount`, `selectedKeywordOnlyCount`, `selectedVectorOnlyCount`, `selectedBothCount` | integer | Required | Unique fused identities before limit; selected count; signal-source categories among selected results. |
+| `keywordBaselineTopK`, `keywordBaselineScope`, `mixedTopK`, `topKIntersection`, `mixedAddedCount`, `keywordRemovedCount`, `topKRankChangedCount`, `vectorChangedTopK` | integer / string / boolean | Required | Diagnostic comparison of the keyword-only ranking over this request's already retrieved candidate set against the mixed result. It is not a separate full keyword search. `vectorChangedTopK` is true for a membership or ordering change. |
+| `vectorThreshold`, `vectorThresholdScoreType`, `vectorThresholdStage`, `vectorScoreConversion` | number / string | Required | Current threshold (0.8); raw ES hit score is the tested value; filtering occurs before RRF input; no application-layer score conversion is applied. |
+| `vectorRawCountBeforeThreshold`, `vectorUniqueCountBeforeThreshold`, `vectorUniqueCountAfterThreshold`, `vectorUniqueThresholdFilteredCount`, `vectorThresholdFilteredCount` | integer | Required | `vectorRawCountBeforeThreshold` counts score values in the stable-identity keyed raw-score map (not every duplicate hit occurrence); `vectorUniqueCountBeforeThreshold` counts distinct raw vector identities; `vectorUniqueCountAfterThreshold` counts distinct identities included in fusion; `vectorUniqueThresholdFilteredCount` counts distinct identities removed; `vectorThresholdFilteredCount` counts rejected hit occurrences across scoped and global raw vector lists. |
+| `vectorRawScoreStats`, `vectorEffectiveScoreStats` | object | Required | `count` (integer), and when non-empty `min`, `max`, `average` (numbers) for unique raw vector scores before filtering and unique effective vector scores after filtering. |
+| `candidateDetails` | array of objects | Required, bounded | Candidate-level ranks, scores and final selection; at most 100 rows. See candidate field table below. |
+| `candidateDetailsTruncated` | boolean | Required | True if more than 100 fused candidates existed and the candidate detail array was capped. |
+| `durationMs`, `elapsedMs`, `eventIntervalMs` | integer | `durationMs` is producer supplied | Fusion task time, request elapsed time, and event interval, all in milliseconds. |
+
+Each `candidateDetails[]` object has `documentId` (string), `ingestionId` (string), `chunkIndex`
+(integer), `fileName` (string or null), `globalKeywordRank`, `globalVectorRank`, `scopedKeywordRank`,
+`scopedVectorRank`, `effectiveKeywordRank`, and `effectiveVectorRank` (integer or null),
+`keywordRawScore` and `vectorRawScore` (number or null), `vectorSimilarity` (currently null because
+the application does not calculate a separate converted similarity), `keywordRrfContribution`,
+`vectorRrfContribution`, and `rrfScore` (numbers), `finalRank` (one-based integer), and `selected`
+(boolean). Raw scores and RRF scores are unitless. Effective ranks use the best (lowest) rank across global and scoped results for the same
+signal; duplicate global/scoped hits for one signal do not add that signal's RRF contribution twice.
+The score is `keywordWeight / (60 + effectiveKeywordRank) + vectorWeight / (60 + effectiveVectorRank)`
+for available signals. Equal RRF scores are ordered by the stable identity
+`documentId:ingestionId:chunkIndex` ascending.
+
+`retrieval_summary` reports the request-level result, not a new ES query. `retrievalMode` is
+`HYBRID`, `KEYWORD_ONLY`, `VECTOR_ONLY`, or `NO_RESULT`. The execution flags describe whether the
+corresponding channel completed; candidate counts describe returned/effective hits. Thus a vector
+query can have executed successfully with zero effective candidates, which differs from embedding
+failure or a skipped vector channel.
+
+| Field | JSON type | Nullable / omission | Meaning and unit |
+| --- | --- | --- | --- |
+| `step`, `requestId` | string | Required | `retrieval_summary` and request identifier. |
+| `retrievalMode` | string | Required | `HYBRID`, `KEYWORD_ONLY`, `VECTOR_ONLY`, or `NO_RESULT`. |
+| `degraded` | boolean | Required | True when embedding is unavailable/failed or a channel failed. |
+| `degradationReasons` | array of strings | Required | Safe reason codes for embedding or channel degradation. |
+| `embeddingStatus`, `embeddingFailureType` | string | Failure type omitted when absent | Embedding state and safe exception category. |
+| `embeddingCallCount`, `esRequestCount` | integer | Required | Actual embedding calls and summed channel ES request counts. |
+| `keywordCandidateCount`, `vectorCandidateCount`, `keywordEffectiveCandidateCount`, `vectorEffectiveCandidateCount`, `fusedCandidateCount` | integer | Required | Raw channel result totals, distinct effective modality candidates, and final fused result count. |
+| `vectorChangedTopK` | boolean | Required | Whether the diagnostic comparison found a membership or rank change. |
+| `fusionDiagnostics` | object | Required | Same diagnostics object documented for `retrieval_fusion`. |
+| `retrievalDurationMs` | integer | Required | Elapsed retrieval-session time in milliseconds; includes waiting for parallel retrieval tasks, not the sum of all task durations. |
+| `globalKeywordExecuted`, `globalVectorExecuted` | boolean | Required | Whether that global channel issued an ES request (`esRequestCount > 0`); an attempted request may still have failed. |
+| `keywordQueryExecuted`, `vectorQueryExecuted` | boolean | Required | Whether any channel of that modality reached `COMPLETED`; a completed channel can return zero hits. |
+| `elapsedMs`, `eventIntervalMs` | integer | Required after Trace enrichment | Request elapsed and event interval, in milliseconds. |
+
+The remaining retrieval-related events have these actual shapes:
+
+* `evidence_candidate_snapshot` is emitted after fusion. Root fields: `step` (string), `mode`
+  (`DIRECT` or `REVIEWED`, string), `candidateCount` (integer), `fingerprint` (SHA-256 hex string
+  of the ordered stable references), `candidates` (array), and Trace timing fields. Each candidate
+  has `rank` (one-based integer), `reference` (string), `documentId` (string), `ingestionId`
+  (string), `chunkIndex` (zero-based integer), and `score` (unitless number; the hit score retained
+  by the candidate, not the RRF score), and `retrievalStatus` (`NORMAL` or `VECTOR_FALLBACK`). These root and candidate fields are non-null; `candidates`
+  may be empty. `rank` is a retrieval ordinal, not a citation. This snapshot is not the final
+  citation list.
+* `answer_context_sources` is emitted in `DIRECT` mode. Root fields: `step`, `requestId`, `mode`,
+  `candidateCount`, `sourceCount` (integers), `sources` (array), `excluded` (array), `fingerprint`
+  (string), and Trace timing fields. These root fields are non-null; the arrays can be empty. A source contains `citation` and `retrievalRank` (one-based
+  integers), `reference`, `documentId`, and `ingestionId` (strings), `chunkIndex`,
+  `originalLength`, and `inputLength` (integers measured in Java String UTF-16 code units),
+  `truncated` (boolean), and `ranges` (array of source-range strings using start-inclusive,
+  end-exclusive Java String offsets), and `retrievalStatus` (`NORMAL` or `VECTOR_FALLBACK`). An excluded entry contains `reference` (string), `rank`
+  (integer), and `reason` (string): `NO_TEXT_WITHIN_CONTEXT_BUDGET`,
+  `CONFIRMED_REQUESTED_IDENTIFIER_CONFLICT`, `CONFIRMED_REQUESTED_SUBJECT_CONFLICT`, or
+  `DUPLICATE_SOURCE`. All listed source/excluded fields are non-null; arrays may be empty. The source
+  content itself is not included in this diagnostic event. These are
+  authorized original passages supplied as unreviewed candidates in DIRECT mode; they are not
+  evidence-model-confirmed passages.
+* `answer_citation_mapping` is emitted after answer generation. Root fields: `step`, `requestId`,
+  `mode` (`DIRECT` or `REVIEWED`), `providedSourceCount`, `citedSourceCount` (integers),
+  `providedReferences` (array of stable-reference strings), `citedSources` (array),
+  `invalidCitationNumbers` (array of strings), and Trace timing fields. Root fields are non-null;
+  arrays can be empty. Each cited source contains
+  `citation` (one-based integer), `reference`, `documentId`, and `ingestionId` (strings), and
+  `chunkIndex` (integer), and `retrievalStatus` (`NORMAL` or `VECTOR_FALLBACK`). Citation numbers index the final `sources` list; they are not Chunk indices.
+  Listed scalar fields are non-null; citation/reference arrays can be empty.
+
+`vector_fallback` reports why the bounded recovery did or did not run. The same event map is included
+as `retrieval_summary.vectorFallback`; the standalone event is also emitted in the SSE stream and
+persisted `steps[]`. The original `retrieval_fusion.afterCount` and
+`retrieval_summary.fusedCandidateCount` remain the normal RRF counts and are never overwritten by
+recovered candidates. Recovered passages are separate, unreviewed candidates; they do not receive
+keyword ranks, RRF contributions, or a synthetic fusion score.
+
+| Field | JSON type | Nullable / omission | Meaning |
+| --- | --- | --- | --- |
+| `step` | string | Required | `vector_fallback`. |
+| `enabled`, `eligible`, `triggered` | boolean | Required | Configured toggle; whether a recovery candidate survived all source checks; whether at least one candidate was actually recovered. |
+| `reason` | string | Required | Outcome/reason code listed below. |
+| `normalThreshold`, `fallbackThreshold` | number | Required | Normal and recovery boundaries, applied to raw ES vector `_score`. |
+| `fallbackTopK` | integer | Required | Configured recovery cap. Runtime selection is additionally bounded by the existing fused-candidate limit (`2 * topK`). |
+| `normalCandidateCount`, `rawVectorCandidateCount`, `uniqueVectorCandidateCount`, `eligibleFallbackCandidateCount`, `recoveredCandidateCount`, `rejectedCandidateCount`, `sourceRejectedCandidateCount` | integer | Required | Normal fusion size; raw vector hit occurrences from completed channels; unique stable vector identities; identities in the score interval; recovered passages; unique vector identities not recovered; candidates excluded by existing DIRECT source checks. |
+| `selectedReferences` | array of strings | Required; may be empty | Stable references `documentId:ingestionId:chunkIndex` in final recovered order. |
+| `candidates` | array of objects | Required; empty if no completed vector hits | At most 50 candidate diagnostics, sorted by raw vector score descending then stable reference. |
+| `candidateDetailsTruncated` | boolean | Required | True when unique raw vector candidates exceed the 50-row diagnostic bound. |
+
+Each `candidates[]` entry contains `reference` (string), `fileName` (string, omitted if null),
+`documentId` (string), `ingestionId` (string), `chunkIndex` (integer), `rawVectorScore` (number),
+`rawVectorRank` (integer, rank from the channel that supplied the retained highest score),
+`channelRanks` (object of channel name to one-based rank), `meetsFallbackThreshold` (boolean),
+`recovered` (boolean), and `filterReason` (string, omitted when recovered and no rejection applies).
+Channel names are `global_vector` and `scoped_vector`. Reasons currently include `DISABLED`,
+`MODE_NOT_DIRECT`, `DOCUMENT_RETRIEVAL_NOT_REQUIRED`, `EMPTY_AUTHORIZED_SCOPE`,
+`NO_AUTHORIZED_CURRENT_VERSION_SCOPE`, `RETRIEVAL_NOT_EXECUTED`, `NORMAL_CANDIDATES_PRESENT`, `KEYWORD_CHANNEL_FAILED`,
+`KEYWORD_CHANNEL_NOT_CONFIRMED`, `KEYWORD_CANDIDATES_PRESENT`, `EMBEDDING_NOT_CONFIGURED`,
+`QUERY_EMBEDDING_FAILED`, `VECTOR_CHANNEL_FAILED`, `VECTOR_CHANNEL_NOT_EXECUTED`, `NO_VECTOR_RESULTS`,
+`NORMAL_VECTOR_CANDIDATE_PRESENT`, `BELOW_FALLBACK_THRESHOLD`, `RECOVERED`, and
+`ALL_CANDIDATES_REJECTED_BY_SOURCE_RULES`. Candidate filter reasons include `INVALID_SCORE`,
+`AT_OR_ABOVE_NORMAL_THRESHOLD`, `BELOW_FALLBACK_THRESHOLD`, source exclusion reasons documented
+under `answer_context_sources`, a request-level gate reason when a score-eligible candidate was not
+considered, `SOURCE_LIMIT_OR_DUPLICATE`, and `FALLBACK_TOP_K_LIMIT`.
+
+Successful recovery example (illustrative IDs and scores):
+
+```json
+{
+  "step": "vector_fallback",
+  "requestId": "request-example",
+  "enabled": true,
+  "eligible": true,
+  "triggered": true,
+  "reason": "RECOVERED",
+  "normalThreshold": 0.8,
+  "fallbackThreshold": 0.75,
+  "fallbackTopK": 3,
+  "normalCandidateCount": 0,
+  "rawVectorCandidateCount": 4,
+  "uniqueVectorCandidateCount": 4,
+  "eligibleFallbackCandidateCount": 3,
+  "recoveredCandidateCount": 3,
+  "rejectedCandidateCount": 1,
+  "sourceRejectedCandidateCount": 0,
+  "selectedReferences": ["doc-a:ing-a:1", "doc-b:ing-b:2", "doc-c:ing-c:0"],
+  "candidates": [
+    {"reference":"doc-a:ing-a:1","fileName":"a.txt","documentId":"doc-a","ingestionId":"ing-a","chunkIndex":1,"rawVectorScore":0.773,"rawVectorRank":1,"channelRanks":{"global_vector":1},"meetsFallbackThreshold":true,"recovered":true},
+    {"reference":"doc-b:ing-b:2","fileName":"b.txt","documentId":"doc-b","ingestionId":"ing-b","chunkIndex":2,"rawVectorScore":0.771,"rawVectorRank":2,"channelRanks":{"global_vector":2},"meetsFallbackThreshold":true,"recovered":true},
+    {"reference":"doc-c:ing-c:0","fileName":"c.txt","documentId":"doc-c","ingestionId":"ing-c","chunkIndex":0,"rawVectorScore":0.76,"rawVectorRank":3,"channelRanks":{"scoped_vector":2},"meetsFallbackThreshold":true,"recovered":true}
+  ],
+  "candidateDetailsTruncated": false
+}
+```
+
+Non-trigger examples use the same shape and report `triggered: false`, an empty
+`selectedReferences`, and a reason such as `DISABLED`, `NORMAL_CANDIDATES_PRESENT`,
+`KEYWORD_CANDIDATES_PRESENT`, `VECTOR_CHANNEL_FAILED`, or `BELOW_FALLBACK_THRESHOLD`. Candidates
+below the fallback threshold remain excluded and follow the ordinary no-evidence behavior. Because
+the new event is a root-level status payload, the same JSON is returned in streaming `status` data
+and in historical trace `steps[]`; no separate endpoint or frontend switch is required to enable it.
+
+For example, a successful vector query whose unique results all score below the configured recovery
+threshold remains in the ordinary no-evidence path:
+
+```json
+{
+  "step": "vector_fallback",
+  "requestId": "request-example",
+  "enabled": true,
+  "eligible": false,
+  "triggered": false,
+  "reason": "BELOW_FALLBACK_THRESHOLD",
+  "normalThreshold": 0.8,
+  "fallbackThreshold": 0.75,
+  "fallbackTopK": 3,
+  "normalCandidateCount": 0,
+  "rawVectorCandidateCount": 2,
+  "uniqueVectorCandidateCount": 2,
+  "eligibleFallbackCandidateCount": 0,
+  "recoveredCandidateCount": 0,
+  "rejectedCandidateCount": 2,
+  "sourceRejectedCandidateCount": 0,
+  "selectedReferences": [],
+  "candidates": [
+    {"reference":"doc-a:ing-a:0","documentId":"doc-a","ingestionId":"ing-a","chunkIndex":0,"rawVectorScore":0.72,"rawVectorRank":1,"channelRanks":{"global_vector":1},"meetsFallbackThreshold":false,"recovered":false,"filterReason":"BELOW_FALLBACK_THRESHOLD"},
+    {"reference":"doc-b:ing-b:1","documentId":"doc-b","ingestionId":"ing-b","chunkIndex":1,"rawVectorScore":0.71,"rawVectorRank":2,"channelRanks":{"global_vector":2},"meetsFallbackThreshold":false,"recovered":false,"filterReason":"BELOW_FALLBACK_THRESHOLD"}
+  ],
+  "candidateDetailsTruncated": false
+}
+```
+
+The corresponding SSE framing is `event: status` followed by a `data:` line containing this JSON
+object. In a persisted trace response, the same object appears as one `steps[]` element; it is not
+wrapped in another `data` property.
+
+The schema examples below show the actual event nesting. IDs and values are illustrative and contain
+no document text, user data, credentials, or embedding vectors. Optional fields whose values are null
+are omitted by the channel and summary event builders; `null` in candidate diagnostics is meaningful
+and represents a missing channel rank or score.
+
+```json
+{
+  "step": "global_keyword",
+  "channel": "global_keyword",
+  "requestId": "request-example",
+  "scope": "AUTHORIZED_GLOBAL_SCOPE",
+  "authorizedDocumentVersions": {"doc-a": "ingestion-a", "doc-b": "ingestion-b"},
+  "authorizedScopeCount": 2,
+  "authorizedScopeTruncated": false,
+  "status": "COMPLETED",
+  "esCalled": true,
+  "esRequestCount": 1,
+  "requestSize": 10,
+  "count": 2,
+  "deduplicatedCount": 2,
+  "totalHits": 12,
+  "totalHitsRelation": "Eq",
+  "durationMs": 48,
+  "degraded": false,
+  "hits": [
+    {"documentId": "doc-a", "ingestionId": "ingestion-a", "chunkIndex": 3, "rank": 1, "rawScore": 18.2},
+    {"documentId": "doc-b", "ingestionId": "ingestion-b", "chunkIndex": 1, "rank": 2, "rawScore": 15.7}
+  ],
+  "hitDetailsTruncated": false,
+  "elapsedMs": 4100,
+  "eventIntervalMs": 12
+}
+```
+
+```json
+{
+  "step": "global_vector",
+  "channel": "global_vector",
+  "requestId": "request-example",
+  "scope": "AUTHORIZED_GLOBAL_SCOPE",
+  "authorizedDocumentVersions": {"doc-a": "ingestion-a", "doc-b": "ingestion-b"},
+  "authorizedScopeCount": 2,
+  "authorizedScopeTruncated": false,
+  "status": "COMPLETED",
+  "esCalled": true,
+  "esRequestCount": 1,
+  "requestSize": 10,
+  "count": 2,
+  "deduplicatedCount": 2,
+  "totalHits": 2,
+  "totalHitsRelation": "Eq",
+  "durationMs": 46,
+  "k": 10,
+  "numCandidates": 100,
+  "degraded": false,
+  "hits": [
+    {"documentId": "doc-b", "ingestionId": "ingestion-b", "chunkIndex": 1, "rank": 1, "rawScore": 0.84},
+    {"documentId": "doc-a", "ingestionId": "ingestion-a", "chunkIndex": 3, "rank": 2, "rawScore": 0.82}
+  ],
+  "hitDetailsTruncated": false,
+  "elapsedMs": 4101,
+  "eventIntervalMs": 0
+}
+```
+
+```json
+{
+  "step": "scoped_keyword",
+  "channel": "scoped_keyword",
+  "requestId": "request-example",
+  "scope": "DOCUMENT_SCOPE",
+  "documentId": "doc-a",
+  "documentVersion": "ingestion-a",
+  "authorizedDocumentVersions": {},
+  "authorizedScopeCount": 0,
+  "authorizedScopeTruncated": false,
+  "status": "COMPLETED",
+  "esCalled": true,
+  "esRequestCount": 1,
+  "requestSize": 5,
+  "count": 2,
+  "deduplicatedCount": 2,
+  "totalHits": 2,
+  "totalHitsRelation": "Eq",
+  "durationMs": 12,
+  "degraded": false,
+  "elapsedMs": 4102,
+  "eventIntervalMs": 1
+}
+```
+
+```json
+{
+  "step": "query_embedding",
+  "requestId": "request-example",
+  "status": "SUCCESS",
+  "modelId": "embedding-model",
+  "provider": "CLOUDFLARE",
+  "vectorDimensions": 1024,
+  "durationMs": 938,
+  "queueWaitMs": 0,
+  "embeddingCallCount": 1,
+  "sharedRequestResult": true,
+  "reusedAcrossScopes": true,
+  "degraded": false,
+  "elapsedMs": 4102,
+  "eventIntervalMs": 0
+}
+```
+
+```json
+{
+  "step": "scoped_vector",
+  "channel": "scoped_vector",
+  "requestId": "request-example",
+  "scope": "DOCUMENT_SCOPE",
+  "documentId": "doc-a",
+  "documentVersion": "ingestion-a",
+  "authorizedDocumentVersions": {},
+  "authorizedScopeCount": 0,
+  "authorizedScopeTruncated": false,
+  "status": "COMPLETED",
+  "esCalled": true,
+  "esRequestCount": 1,
+  "requestSize": 5,
+  "count": 2,
+  "deduplicatedCount": 2,
+  "totalHits": 2,
+  "totalHitsRelation": "Eq",
+  "durationMs": 13,
+  "k": 5,
+  "numCandidates": 100,
+  "degraded": false,
+  "elapsedMs": 4103,
+  "eventIntervalMs": 0
+}
+```
+
+```json
+{
+  "step": "retrieval_fusion",
+  "requestId": "request-example",
+  "beforeCount": 4,
+  "afterCount": 1,
+  "duplicatesRemoved": 3,
+  "evidenceCandidateCount": 1,
+  "globalOutsideSelectedCount": 0,
+  "diagnostics": {
+    "rrfConstant": 60,
+    "keywordWeight": 1.0,
+    "vectorWeight": 1.0,
+    "finalLimit": 10,
+    "globalKeywordCount": 1,
+    "globalVectorRawCount": 1,
+    "scopedKeywordCount": 1,
+    "scopedVectorRawCount": 1,
+    "keywordEffectiveCount": 1,
+    "vectorEffectiveCount": 1,
+    "keywordOnlyCount": 0,
+    "vectorOnlyCount": 0,
+    "bothCount": 1,
+    "fusedCandidateCount": 1,
+    "selectedCount": 1,
+    "selectedKeywordOnlyCount": 0,
+    "selectedVectorOnlyCount": 0,
+    "selectedBothCount": 1,
+    "keywordBaselineTopK": 1,
+    "keywordBaselineScope": "CURRENT_RETRIEVED_CANDIDATE_SET_ONLY",
+    "mixedTopK": 1,
+    "topKIntersection": 1,
+    "mixedAddedCount": 0,
+    "keywordRemovedCount": 0,
+    "topKRankChangedCount": 0,
+    "vectorChangedTopK": false,
+    "vectorThreshold": 0.8,
+    "vectorThresholdScoreType": "RAW_ES_SCORE_USED_BY_BUSINESS_FILTER",
+    "vectorThresholdStage": "BEFORE_RRF_INPUT",
+    "vectorScoreConversion": "NONE_IN_APPLICATION_LAYER",
+    "vectorRawCountBeforeThreshold": 1,
+    "vectorUniqueCountAfterThreshold": 1,
+    "vectorUniqueCountBeforeThreshold": 1,
+    "vectorUniqueThresholdFilteredCount": 0,
+    "vectorThresholdFilteredCount": 0,
+    "vectorRawScoreStats": {"count": 1, "min": 0.82, "max": 0.82, "average": 0.82},
+    "vectorEffectiveScoreStats": {"count": 1, "min": 0.82, "max": 0.82, "average": 0.82},
+    "candidateDetails": [
+      {
+        "documentId": "doc-a",
+        "ingestionId": "ingestion-a",
+        "chunkIndex": 3,
+        "fileName": "example.txt",
+        "globalKeywordRank": 1,
+        "globalVectorRank": 1,
+        "scopedKeywordRank": 1,
+        "scopedVectorRank": 1,
+        "effectiveKeywordRank": 1,
+        "effectiveVectorRank": 1,
+        "keywordRawScore": 18.2,
+        "vectorRawScore": 0.82,
+        "vectorSimilarity": null,
+        "keywordRrfContribution": 0.01639344262295082,
+        "vectorRrfContribution": 0.01639344262295082,
+        "rrfScore": 0.03278688524590164,
+        "finalRank": 1,
+        "selected": true
+      }
+    ],
+    "candidateDetailsTruncated": false
+  },
+  "durationMs": 0,
+  "elapsedMs": 4103,
+  "eventIntervalMs": 0
+}
+```
+
+```json
+{
+  "step": "retrieval_summary",
+  "requestId": "request-example",
+  "retrievalMode": "HYBRID",
+  "degraded": false,
+  "degradationReasons": [],
+  "embeddingStatus": "SUCCESS",
+  "embeddingCallCount": 1,
+  "esRequestCount": 4,
+  "keywordCandidateCount": 2,
+  "vectorCandidateCount": 2,
+  "vectorEffectiveCandidateCount": 1,
+  "keywordEffectiveCandidateCount": 1,
+  "fusedCandidateCount": 1,
+  "vectorChangedTopK": false,
+  "fusionDiagnostics": {"rrfConstant": 60, "keywordWeight": 1.0, "vectorWeight": 1.0, "finalLimit": 10, "globalKeywordCount": 1, "globalVectorRawCount": 1, "scopedKeywordCount": 1, "scopedVectorRawCount": 1, "keywordEffectiveCount": 1, "vectorEffectiveCount": 1, "keywordOnlyCount": 0, "vectorOnlyCount": 0, "bothCount": 1, "fusedCandidateCount": 1, "selectedCount": 1, "selectedKeywordOnlyCount": 0, "selectedVectorOnlyCount": 0, "selectedBothCount": 1, "keywordBaselineTopK": 1, "keywordBaselineScope": "CURRENT_RETRIEVED_CANDIDATE_SET_ONLY", "mixedTopK": 1, "topKIntersection": 1, "mixedAddedCount": 0, "keywordRemovedCount": 0, "topKRankChangedCount": 0, "vectorChangedTopK": false, "vectorThreshold": 0.8, "vectorThresholdScoreType": "RAW_ES_SCORE_USED_BY_BUSINESS_FILTER", "vectorThresholdStage": "BEFORE_RRF_INPUT", "vectorScoreConversion": "NONE_IN_APPLICATION_LAYER", "vectorRawCountBeforeThreshold": 1, "vectorUniqueCountAfterThreshold": 1, "vectorUniqueCountBeforeThreshold": 1, "vectorUniqueThresholdFilteredCount": 0, "vectorThresholdFilteredCount": 0, "vectorRawScoreStats": {"count": 1, "min": 0.82, "max": 0.82, "average": 0.82}, "vectorEffectiveScoreStats": {"count": 1, "min": 0.82, "max": 0.82, "average": 0.82}, "candidateDetails": [{"documentId": "doc-a", "ingestionId": "ingestion-a", "chunkIndex": 3, "fileName": "example.txt", "globalKeywordRank": 1, "globalVectorRank": 1, "scopedKeywordRank": 1, "scopedVectorRank": 1, "effectiveKeywordRank": 1, "effectiveVectorRank": 1, "keywordRawScore": 18.2, "vectorRawScore": 0.82, "vectorSimilarity": null, "keywordRrfContribution": 0.01639344262295082, "vectorRrfContribution": 0.01639344262295082, "rrfScore": 0.03278688524590164, "finalRank": 1, "selected": true}], "candidateDetailsTruncated": false},
+  "retrievalDurationMs": 4200,
+  "globalKeywordExecuted": true,
+  "globalVectorExecuted": true,
+  "keywordQueryExecuted": true,
+  "vectorQueryExecuted": true,
+  "elapsedMs": 4201,
+  "eventIntervalMs": 0
+}
+```
+
+```json
+{
+  "step": "evidence_candidate_snapshot",
+  "requestId": "request-example",
+  "mode": "DIRECT",
+  "candidateCount": 1,
+  "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "candidates": [{"rank": 1, "reference": "doc-a:ingestion-a:3", "documentId": "doc-a", "ingestionId": "ingestion-a", "chunkIndex": 3, "score": 18.2}],
+  "elapsedMs": 4201,
+  "eventIntervalMs": 0
+}
+```
+
+```json
+{
+  "step": "answer_context_sources",
+  "requestId": "request-example",
+  "mode": "DIRECT",
+  "candidateCount": 1,
+  "sourceCount": 1,
+  "sources": [{"citation": 1, "reference": "doc-a:ingestion-a:3", "documentId": "doc-a", "ingestionId": "ingestion-a", "chunkIndex": 3, "originalLength": 1200, "inputLength": 1200, "truncated": false, "ranges": ["0:1200"], "retrievalRank": 1}],
+  "excluded": [],
+  "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "elapsedMs": 4202,
+  "eventIntervalMs": 1
+}
+```
+
+```json
+{
+  "step": "answer_citation_mapping",
+  "requestId": "request-example",
+  "mode": "DIRECT",
+  "providedSourceCount": 1,
+  "citedSourceCount": 1,
+  "providedReferences": ["doc-a:ingestion-a:3"],
+  "citedSources": [{"citation": 1, "reference": "doc-a:ingestion-a:3", "documentId": "doc-a", "ingestionId": "ingestion-a", "chunkIndex": 3}],
+  "invalidCitationNumbers": [],
+  "elapsedMs": 4300,
+  "eventIntervalMs": 0
+}
+```
+
+Interpretation notes for clients:
+
+* `durationMs` is the producer-measured task duration. `eventIntervalMs` is the monotonic interval
+  between two emitted events. `elapsedMs` is monotonic time from request start. They are independent;
+  never use the event interval as a substitute for task duration.
+* Retrieval is parallel. The global keyword task runs independently while the shared query embedding
+  is prepared; vector tasks start after the embedding is ready. Events are emitted as results become
+  available and then collected into fusion. Event order is therefore not task start order, and task
+  durations must not be added to estimate request duration. `retrievalDurationMs` measures the
+  retrieval session's elapsed wall time, including waits.
+* Channel `count` is returned hit rows; `deduplicatedCount` is unique `(documentId, ingestionId,
+  chunkIndex)` identities within that channel response. Fusion-level modality counts are distinct
+  identities after merging scoped/global results and applying the vector threshold.
+* `keywordOnlyCount`, `vectorOnlyCount`, and `bothCount` describe effective modality-set membership.
+  They do not mean a source was selected by a model. `selected*Count` applies the same categories to
+  the limited mixed result.
+* `mixedAddedCount`/`keywordRemovedCount` compare TopK membership; `topKRankChangedCount` compares
+  order among shared members. `vectorChangedTopK` can be true with unchanged membership if order
+  changed, or with unchanged order if membership changed.
+* `keywordRawScore` and `vectorRawScore` are ES hit scores for their respective channels;
+  `vectorSimilarity` is currently null; `rrfScore` is the rank-based fusion score. Do not compare
+  keyword and vector raw scores with each other.
+* The stable Chunk reference is `documentId:ingestionId:chunkIndex`. `citation` is assigned from 1
+  over the final source list, after selection. It is neither the candidate rank nor `chunkIndex`.
+* In `DIRECT`, `answer_context_sources.sources` are authorized original candidates made available to
+  the final answer model without independent semantic evidence review. In `REVIEWED`, final source
+  meaning comes from the accepted/uncertain evidence-review flow; `answer_context_sources` is not
+  emitted by the current reviewed branch. `answer_citation_mapping` describes the final source list
+  for either mode.
+* Candidate diagnostics are bounded: global channel hit details at 50 (`hitDetailsTruncated`), and
+  fusion candidate details at 100 (`candidateDetailsTruncated`). The TopK baseline is computed only
+  from candidates already retrieved for this request.
+* A channel event with a `ChannelMetric` sets `degraded` for `FAILED` and `NOT_EXECUTED` statuses.
+  The separate abbreviated skipped-event helper currently emits `degraded: false` with
+  `status: NOT_EXECUTED`. Treat `status` and `reason` as authoritative for skip/failure handling;
+  this is an existing backend field inconsistency documented here, not normalized by the client.
+
+Trace timing fields have distinct meanings: `durationMs` is included only when the producer measured
+the task itself; `eventIntervalMs` is the monotonic interval since the preceding Trace event; and
+`elapsedMs` is monotonic time since request start. Consumers must not infer task duration from
+`eventIntervalMs`. `query_embedding` reports one shared request-level call, model ID, dimensions,
+status, task duration, and a safe failure category. No vector or credential is returned. Historical
+Trace records may lack the added fields. Failed or skipped channels are distinguishable from a
+successful zero-result search. Authorization or scope validation failure remains a request error
+and never broadens the search.
+
+Evidence assessment sends complete short Chunks and bounded source windows for long Chunks.
+The windows favor explicit high-confidence identifiers and are separated when source spans are
+nonadjacent. `contentPreview` remains a display-only excerpt. The answer context uses the same
+effective source text as evidence assessment. `evidence_candidate_input` Trace steps report the
+candidate's one-based index, document/version/Chunk identity, original and sent lengths, source
+ranges, truncation strategy, and identifier association state; they do not expose full text.
+`evidence_validation` distinguishes model-selected references from Java-validated and final
+references, maps each candidate to validated need IDs, lists uncovered needs, and reports the
+candidates reviewed by the bounded recovery assessment. A confirmed
+different target cannot be cited as support for an explicitly requested identifier. When the
+existing route does not request cross-document identity analysis, Trace emits
+`identity_assessment_skipped` rather than an assessment-completed message.
+
 ### Frontend conversation flow
 
 The chat page supports multiple independent conversations. The frontend owns the **currently selected
@@ -1284,10 +2366,10 @@ follow-up questions. Do not send prior messages in the request.
 
 | User action | Frontend request | What to do with the response |
 | --- | --- | --- |
-| Open chat page or refresh | `GET /api/chat/conversations` | Render the returned conversations, newest `updatedAt` first. Keep the selected ID if it still exists; otherwise select one or show an empty chat. |
+| Open chat page or refresh | `GET /api/chat/conversations/page?page=0&size=20` | Render `items` in their returned order (newest activity first). Show `title` or a placeholder for an empty/old conversation; `lastQuestion` is a short preview. Keep the selected ID if it still exists; otherwise select one or show an empty chat. Request further pages only as needed. |
 | Click **New chat** | `POST /api/chat/conversations` with bearer token and no body | Save the returned `conversationId` as the active ID and clear the displayed messages. This creates an empty conversation; it does not send a question. |
 | Send a question | `POST /api/chat/ask/stream` (or `/api/chat/ask`) with `question` and the active `conversationId` | Append the answer and optional sources to the active conversation. Refresh the conversation list if you show recent activity. |
-| Select an existing conversation | `GET /api/chat/conversations/{conversationId}/messages/page?page=0&size=20` | Render the first page of saved turns and load more pages as needed. Pass this ID with subsequent questions. |
+| Select an existing conversation | `GET /api/chat/conversations/{conversationId}/messages/page?page=0&size=20&order=newest` | Page 0 contains the most recent turns, returned newest to oldest. Reverse this page for chronological display; prepend older pages when the user scrolls up. Pass this ID with subsequent questions. |
 | Inspect a wrong answer | `GET /api/chat/conversations/{conversationId}/traces?page=0&size=20` | Show the route, retrieval query, candidate judgments, timings, and error for each recent question. Match live status events using `requestId`. |
 | Delete a conversation | `DELETE /api/chat/conversations/{conversationId}` | Remove it from the list. If it was active, clear its messages and select another conversation or show the empty state. |
 
@@ -1304,13 +2386,27 @@ Authorization: Bearer <accessToken>
 HTTP/1.1 201 Created
 Content-Type: application/json
 
-{"conversationId":"df6a1786-54c1-4dd5-849e-5c362997a26e","updatedAt":"2026-11-14T08:30:00Z"}
+{"conversationId":"df6a1786-54c1-4dd5-849e-5c362997a26e","updatedAt":"2026-11-14T08:30:00Z","title":null,"lastQuestion":null}
 ```
 
-`GET /api/chat/conversations` returns `200 OK` and an array of the same objects, or `[]`.
-`updatedAt` is an ISO 8601 UTC timestamp, set when the conversation is created and updated
-after each completed answer. Use the ID as the stable list key; the API does not currently
-provide a title. `GET /api/chat/conversations/{conversationId}/messages` returns `200 OK` and
+`GET /api/chat/conversations` remains a compatible unpaged array response; its items now also
+include `title` and `lastQuestion`. New pages should use
+`GET /api/chat/conversations/page?page=0&size=20`, which returns the standard page object:
+
+```json
+{"items":[{"conversationId":"df6a1786-54c1-4dd5-849e-5c362997a26e","updatedAt":"2026-11-14T08:35:00Z","title":"李二龙工作状态怎么样？","lastQuestion":"请解释报告里的项目进展"}],"page":0,"size":20,"totalElements":1,"totalPages":1}
+```
+
+`page` starts at `0`; `size` must be `1`–`100` (default `20`). Items are ordered by
+`updatedAt` descending. `updatedAt` is an ISO 8601 UTC timestamp, set when the conversation
+is created and updated after each completed answer. `title` comes from the first completed
+question, with whitespace collapsed and at most 80 characters; `lastQuestion` comes from the
+latest completed question and is at most 160 characters. Both are `null` before the first
+completed answer. For older conversations without stored previews, the backend derives them
+from the first and last retained turns when available. They are display previews, not
+model-generated summaries. Use `conversationId` as the stable key.
+
+`GET /api/chat/conversations/{conversationId}/messages` returns `200 OK` and
 an array in oldest-to-newest order, for example:
 
 ```json
@@ -1321,8 +2417,14 @@ an array in oldest-to-newest order, for example:
 for existing clients. For full history within the conversation's lifetime, use
 `GET /api/chat/conversations/{conversationId}/messages/page?page=0&size=20`. It returns
 `{"items":[{"question":"...","answer":"..."}],"page":0,"size":20,"totalElements":12,"totalPages":1}`
-in oldest-to-newest order. `page` starts at `0`; `size` must be `1`–`100`. Use `totalElements`
-to show the exact number of completed turns and request further pages. Older turns saved before
+in oldest-to-newest order by default for existing clients. To load the most recent turns first,
+send `order=newest`: page 0 contains the newest turns and each page's `items` are newest to oldest.
+For example, if a conversation has questions Q1, Q2, Q3, then
+`?page=0&size=2&order=newest` returns `[Q3,Q2]` and page 1 returns `[Q1]`.
+The frontend should reverse each returned page before displaying messages in chat order.
+`order` accepts only `oldest` (default) or `newest`; other values return `400`.
+`page` starts at `0`; `size` must be `1`–`100`. Use `totalElements` to show the exact number of
+completed turns and request further pages. Older turns saved before
 the archive feature was added cannot be reconstructed if they were already trimmed.
 
 History endpoints return completed question/answer pairs, not source cards or partial stream
@@ -1339,10 +2441,17 @@ after a refresh by paging through the archive; it need not persist conversation 
 and returns up to the latest 100 execution traces for that conversation, newest first. Each item has
 `requestId`, `question`, `status` (`COMPLETED` or `FAILED`), `startedAt`, `finishedAt`, `steps`,
 and `error` (null on success). `steps[]` contains the same status details as the live stream,
-including `elapsedMs` since request start and `durationMs` since the preceding step. This
+including `elapsedMs` since request start, `eventIntervalMs` since the preceding step, and
+`durationMs` only when measured by the event producer. Historical records may have only the former
+`durationMs` field, which represented the preceding event interval. This
 lets the page show a compact progress list and an expandable troubleshooting view. Traces
 expire with the active conversation. This endpoint never returns model credentials or the
 full model prompts.
+
+The synchronous `POST /api/chat/ask` response contains the completed answer and sources; it does not
+embed execution status events in its response body. Authenticated requests with a conversation ID
+still save a Trace that can be fetched from the history endpoint above. For live progress, consume
+the `status` events from `/api/chat/ask/stream`.
 
 For compatibility, an ask request without `conversationId` still uses the old implicit
 per-user history, which does not appear in `GET /api/chat/conversations`. The chat page should
@@ -1357,6 +2466,13 @@ Use `POST /api/chat/ask` for two conversation flows:
 | Ordinary chat or general knowledge | Send `question`; `mode: "CHAT"` or `"GENERAL"` explicitly skips document search. | The backend may use relevant conversation history but does not search document summaries. | Show `answer`; `sources` is `[]`. |
 | Question over indexed documents | Send `question`; omitted mode lets the backend route automatically, or use `mode: "DOCUMENT"` to require document evidence. Do not send `documentId` unless the user selected a specific file. | For a document route, it searches summaries, selects candidate files, searches their chunks, and checks evidence sufficiency. | Show `answer` and source cards when evidence was selected. |
 | Question about one selected document | Send `question` and that document's `documentId`. | If routed to document search, retrieval is restricted to that document. | Show the answer and selected source cards. |
+| Question within one library or a selection of files | Send `knowledgeBaseId` or `documentIds` with `question`. | Document retrieval stays within the selected and authorized scope. | Show only sources returned by the server. |
+
+The server resolves the caller's current readable document IDs before document retrieval. An
+omitted selector never means unrestricted access. An explicit unauthorized document or library
+returns `403`; an empty permitted scope yields no document evidence. Changing grants also removes
+no-longer-readable source turns from conversation message views and reusable context. The frontend
+should refresh library choices after a permission change.
 
 For model-generated answers, the administrator must have at least one enabled `CHAT` or `ANSWER`
 model assignment. When routing selects document evidence, retrieval uses keyword matching and
@@ -1423,14 +2539,33 @@ In automatic mode, provisional `DOCUMENT`, `BOTH`, or `UNCERTAIN` routes search 
 and an explicitly supplied `documentId`. In strict document mode, if no passages are accepted, the
 answer model receives no document context and the API returns `sources: []` with a no-evidence
 response. `HYBRID` can still provide general analysis but must label it separately from document facts.
-When ES returns candidates, the backend asks the selected chat model to judge each individual
-passages that directly help answer the current question. Passages about a different subject are
-excluded. Each judgment records an accepted/rejected decision and a short reason. Only selected
-passages appear in `sources` and in the answer prompt. If none are
-selected, the answer model receives no document text. This selection is model-based and can
-still make mistakes; the frontend should render `sources` so users can inspect the evidence.
-This extra model request can add latency and cost. A failed relevance check returns `502` rather
-than treating the candidates as relevant.
+When ES returns candidates, the backend builds a finite set of factual needs independently from
+the model's evidence response. The evidence model returns one item per need, with a status and
+support references to one-based candidate positions. Each support includes `kind` (`FACT` or
+`SUBJECT`) and a verbatim continuous excerpt. A subject excerpt can establish attribution but
+cannot prove a requested fact. Java checks need IDs, candidate positions, excerpt authenticity in
+both the submitted window and original Chunk, and confirmed identifier or subject conflicts.
+Only verified factual support counts toward coverage. The backend computes `SUFFICIENT`,
+`PARTIAL`, or `INSUFFICIENT` from those validated needs; it does not trust the model's overall
+status by itself. A legacy response containing only candidate indexes is treated as unverified
+and cannot authorize document evidence.
+
+The evidence assessment prompt is built by `ChatCompletionClient.compactEvidencePrompt` in source
+code. The current implementation has no database prompt lookup, Prompt Center integration, or
+runtime prompt override for this task, so no separate prompt record update is required. The
+response shape is `{"s":"PARTIAL","items":[{"id":"N1","status":"SUPPORTED",
+"supports":[{"p":1,"kind":"FACT","quote":"verbatim source excerpt"}]}]}`. `p` is a
+one-based index into the exact candidate list sent in that assessment call; the quote must match
+a continuous source span. Missing, duplicate, unknown, or invalid need/reference data cannot
+raise Java-computed coverage.
+
+If factual needs remain uncovered and the original candidate pool contains likely evidence, the
+backend performs one bounded, focused evidence review and preserves previously verified evidence.
+The request-level allowance is shared with later retrieval expansion. Only verified passages
+appear in `sources` and the final answer context. For partial coverage, the answer context tells
+the model which facts remain unconfirmed. A failed evidence check returns `502` rather than
+treating candidates as relevant. The frontend should render `sources` so users can inspect the
+passages used.
 
 For the frontend: the main question box sends `question` and the active `conversationId`;
 the backend decides whether to search documents. Use `documentId` only for an explicit "ask this document" feature.
@@ -1452,7 +2587,9 @@ Content-Type: application/json
 | `question` | Yes | — | Non-blank, at most 2,000 characters after trimming. |
 | `conversationId` | For the conversation UI | Legacy implicit per-user history if omitted | UUID returned by the new-conversation or list endpoint. Must belong to the authenticated user. Pass the same ID for every turn of that conversation. |
 | `mode` | No | Auto | `CHAT`, `GENERAL`, `DOCUMENT`, `HYBRID`, or `UNCERTAIN`. Omitted means automatic routing. `CHAT` and `GENERAL` skip document search; `DOCUMENT` requires document evidence; `HYBRID` may combine document facts with clearly labeled general analysis; `UNCERTAIN` permits a summary lookup to assist routing. |
-| `documentId` | No | All documents | Exact document ID; at most 200 characters. Used only in `DOCUMENT` mode. |
+| `documentId` | No | All readable documents | Exact document ID; at most 200 characters. Limits document retrieval to this document; unauthorized existing ID returns `403`. |
+| `knowledgeBaseId` | No | All readable bases | UUID of one readable base. Limits document retrieval to that base; unauthorized existing ID returns `403`. |
+| `documentIds` | No | All readable documents | Array of up to 100 document IDs, each nonblank and at most 200 characters. Limits document retrieval to these documents. `[]` is an empty search scope. If `documentId` is also sent, it must appear in this array. IDs must belong to the selected `knowledgeBaseId` when one is sent. |
 | `topK` | No | `5` | Number of passages in `DOCUMENT` mode, `1`–`10`. |
 | `temperature` | No | `0.2` | Sampling value, `0`–`2`. |
 | `maxTokens` | No | Omitted | Optional application output budget for the final answer. If omitted, the backend does not send a token-budget field and the provider uses its default. If supplied, the positive value is forwarded without an application-defined maximum. |
@@ -1524,7 +2661,7 @@ curl -X POST http://localhost:8080/api/chat/ask \
 ```
 
 For ordinary chat, send `{"question":"你好","mode":"CHAT","conversationId":"<active-id>"}`. For a RAG question across
-all documents, send `{"question":"请总结李二龙的简历","conversationId":"<active-id>"}`; no `documentId` is needed. Display
+the caller's readable documents, send `{"question":"请总结李二龙的简历","conversationId":"<active-id>"}`; no `documentId` is needed. Display
 `answer` and any `sources` returned. A follow-up can still send only its latest question:
 `{"question":"他做过什么？","conversationId":"<same-active-id>"}`. The backend resolves the reference using that conversation's recent turns.
 
@@ -1544,7 +2681,7 @@ summaries; summary hits are candidates only and do not decide the final answer s
 | --- | --- | --- |
 | `status` | `{"step":"started","message":"Preparing question"}` | Show immediate progress and keep this event's `requestId` for diagnostics. |
 | `status` | `{"step":"selecting_answer_model","message":"Resolving the answer model"}` | Show that the backend is resolving a model for this turn. |
-| `status` | `{"step":"answer_model_selected","purpose":"CHAT","provider":"CLOUDFLARE","modelId":"..."}` | Show the selected model purpose/provider/ID; credentials are not included. |
+| `status` | `{"step":"answer_model_selected","purpose":"CHAT","provider":"CLOUDFLARE","modelId":"..."}` | Show the preliminary model. The final model can change after document evidence is selected; credentials are not included. |
 | `status` | `{"step":"history_loading","message":"Loading recent conversation history"}` | Show history access is in progress before it completes. |
 | `status` | `{"step":"history_loaded","message":"Loaded conversation history","turnCount":2,"totalTurns":12}` | Show context-window count and total completed turns. |
 | `status` | `{"step":"routing_model_resolving","message":"Resolving the routing model"}` | Show model-assignment resolution before the route call starts. |
@@ -1552,7 +2689,7 @@ summaries; summary hits are candidates only and do not decide the final answer s
 | `status` | `{"step":"routing","message":"Resolving references from recent conversation and preparing a standalone question"}` | Show reference resolution and query rewriting using bounded recent history. |
 | `status` | `{"step":"route_decided","provisionalRoute":"UNCERTAIN","reason":"Specific entity facts may come from uploaded material","hasRetrievalQuery":true,"retrievalQueryLength":18}` | Show the routing model's initial decision and short reason. The query text is not emitted in this event. |
 | `status` | `{"step":"history_assessing","message":"Selecting supplemental history relevant to the resolved question","turnCount":2}` | Show that history is filtered after the query is resolved. |
-| `status` | `{"step":"history_selected","message":"Selected relevant history","turnCount":1,"decisions":[...]}` | Show which turns were kept or discarded. |
+| `status` | `{"step":"history_selected","message":"Selected relevant history","turnCount":0,"contextTurnCount":2,"selectionReason":"DOCUMENT_CONTEXT_ONLY","decisions":[]}` | A document-only route can pass up to three recent turns to the final model as unverified context without a separate history-selection model call. Prior answers must be checked against current document passages before reuse. History or mixed routes can select evidence turns and include decisions here. |
 | `status` | `{"step":"metadata_filters","message":"Validated document metadata filters","proposedCount":1,"appliedFields":["project_name"],"rejectedFields":[]}` | Show which business Metadata fields the backend accepted. Values are omitted because Metadata can contain sensitive information. Unregistered model-proposed fields are discarded. |
 | `status` | `{"step":"document_filter","message":"Checked document titles","hint":"resume.pdf","matchCount":1,"applied":true}` | Present when the router identifies an explicit filename; shows whether ES was narrowed. `matchCount` is capped at 2 because only uniqueness matters. |
 | `status` | `{"step":"document_filter_started","message":"Checking an explicitly named filename"}` | Show the exact-filename database lookup is in progress. |
@@ -1565,43 +2702,57 @@ summaries; summary hits are candidates only and do not decide the final answer s
 | `status` | `{"step":"document_selection","message":"Selected documents from summaries","selectedCount":1,"fallback":false,"decisions":[{"documentId":"resume","fileName":"resume.pdf","accepted":true,"reason":"Summary matches the requested topic"}]}` | Show which files the routing model chose and why. If no candidate remains after the bounded search, Chunk search is skipped. |
 | `status` | `{"step":"document_selection_expanded","selectedCount":2,"documentScope":["resume","projects"]}` | Show the updated document scope after evidence-based candidate expansion. |
 | `status` | `{"step":"searching","message":"Searching documents","query":"李二龙做过什么？","documentScope":["resume"]}` | Show the actual chunk query and selected document IDs. An empty scope means no chunk search will run. |
-| `status` | `{"step":"retrieved","message":"Found document candidates","candidateCount":5,"candidates":[{"documentId":"resume","fileName":"resume.pdf","chunkIndex":2,"score":0.87,"contentPreview":"Worked on Java payment services..."}]}` | Show chunk candidates before relevance filtering. `contentPreview` is limited to 500 characters; `evidence_selected` later gives each candidate's decision and reason. |
+| `status` | `{"step":"retrieved","message":"Found document candidates","candidateCount":1,"candidates":[{"documentId":"doc-a","fileName":"example.txt","chunkIndex":2,"score":0.77,"rawEsScore":0.77,"scoreType":"ES_HIT_SCORE","retrievalStatus":"VECTOR_FALLBACK","contentPreview":"Original passage preview..."}]}` | Show the final candidate list before answer-context selection. `retrievalStatus` is `NORMAL` or `VECTOR_FALLBACK`; the latter is unverified. `contentPreview` is limited to 500 characters and is display-only. |
+| `status` | `{"step":"global_vector","channel":"global_vector","status":"COMPLETED","esCalled":true,"esRequestCount":1,"requestSize":10,"count":8,"totalHits":8,"totalHitsRelation":"Eq","durationMs":34,"k":10,"numCandidates":100}` | Show actual vector channel execution, task duration, bounded result count, and ES kNN parameters. `NOT_EXECUTED` with a reason is different from a completed zero-result query. |
+| `status` | `{"step":"query_embedding","status":"SUCCESS","modelId":"embedding-model","vectorDimensions":1024,"durationMs":1520,"embeddingCallCount":1,"sharedRequestResult":true}` | Show the single request-scoped embedding call and its model, dimensions, and measured execution time. |
+| `status` | `{"step":"retrieval_fusion","diagnostics":{"rrfConstant":60,"keywordOnlyCount":2,"vectorOnlyCount":1,"bothCount":5,"vectorThresholdFilteredCount":3,"candidateDetails":[...]}}` | Expand to inspect bounded ranks, raw channel scores, RRF contributions, final ranks, threshold effects, and the current-candidate keyword baseline comparison. The comparison is diagnostic and does not alter results. |
+| `status` | `{"step":"retrieval_summary","retrievalMode":"HYBRID","degraded":false,"esRequestCount":4,"fusedCandidateCount":10,"vectorChangedTopK":true}` | Show the request's retrieval mode, fallback state, request counts, and whether vector results changed the candidate set or ranking. |
 | `status` | `{"step":"evidence_assessing","candidateCount":5}` | Show that retrieved passages are being checked for support. |
 | `status` | `{"step":"evidence_assessed","candidateCount":5,"acceptedCount":2,"sufficiency":"PARTIAL","expansionCount":0}` | Show whether accepted passages cover all requested factual parts. |
+| `status` | `{"step":"evidence_needs","needs":[{"id":"N1","target":"ABC12","fact":"the interval","open":false}]}` | Show the finite factual needs constructed from the current question. |
+| `status` | `{"step":"evidence_candidate_input","index":1,"documentId":"resume","ingestionId":"version-id","chunkIndex":2,"originalLength":1800,"inputLength":1800,"truncated":false,"strategy":"FULL","association":"EXACT_MATCH","targetsInInput":["ABC12"],"ranges":["0:1800"]}` | Inspect the stable candidate identity and whether its submitted text contains explicit targets. `contentPreview` remains a display-only excerpt. |
+| `status` | `{"step":"evidence_validation","modelSuggestedSufficiency":"SUFFICIENT","coverageStatus":"PARTIAL","candidateNeedCoverage":[{"reference":"resume:version-id:2","modelSelected":true,"accepted":true,"supportedNeedIds":["N1"],"reason":"Validated factual quotation"}],"uncoveredNeedIds":["N2"],"recoveryTriggered":true,"recoveryCandidateReferences":["resume:version-id:2"],"finalEvidenceReferences":["resume:version-id:2"]}` | Distinguish the model's recommendation from Java-validated need coverage and final evidence references. |
 | `status` | `{"step":"retrieval_expansion","reason":"PARTIAL","expansionCount":1,"documentScope":["resume"]}` | Show a bounded retry when evidence is partial or insufficient; scope remains within selected documents. |
 | `status` | `{"step":"chunk_search_expansion_started","candidateLimit":10,"documentScope":["resume"]}` | Show the expanded Chunk search is running. |
 | `status` | `{"step":"evidence_reassessing","candidateCount":8}` | Show that expanded passages are being checked again. |
 | `status` | `{"step":"evidence_reassessed","sufficiency":"SUFFICIENT","expansionCount":1}` | Show the result after expanded candidates are checked again. |
 | `status` | `{"step":"evidence_selected","message":"Selected document evidence","sourceCount":1,"decisions":[{"documentId":"resume","fileName":"resume.pdf","chunkIndex":2,"accepted":true,"reason":"Contains the requested experience"}]}` | Show each candidate's accepted/rejected decision and reason. |
 | `status` | `{"step":"route_selected","message":"Selected final answer sources","route":"DOCUMENT","mode":"AUTO","evidenceStatus":"SUFFICIENT","searchQuery":"standalone retrieval question"}` | Show the final evidence-source route after evidence assessment. `mode` is the explicit answer mode or `AUTO`. |
-| `sources` | `[{"documentId":"...","fileName":"resume.pdf", ...}]` | Render only accepted document passages; an empty array means no document evidence was used. |
+| `status` | `{"step":"final_answer_model_selected","purpose":"ANSWER","provider":"CLOUDFLARE","modelId":"..."}` | Show the model used for final generation. Document-backed answers use the configured `ANSWER` model when available, otherwise the selected `ROUTING` model. |
+| `sources` | `[{"documentId":"...","fileName":"resume.pdf", ...}]` | Render the final source list. In `REVIEWED`, sources follow evidence review; in `DIRECT`, sources are authorized original candidates not independently semantically reviewed. An empty array means no document passages were provided. |
 | `status` | `{"step":"generating","message":"Generating answer","sourceCount":2}` | Switch the indicator to answer generation. |
 | `token` | `{"text":"李二龙"}` | Append `text` to the visible answer as it arrives. Do not replace prior text. |
 | `status` | `{"step":"answer_withheld","message":"No relevant document evidence was found; the answer will not be guessed"}` | Show this when a document question has no accepted passages. The backend sends a fixed no-evidence response and does not call the answer model. |
-| `status` | `{"step":"answer_generated","message":"Answer generated","answerLength":128}` | Model generation finished; `durationMs` on this event measures generation time. |
+| `status` | `{"step":"answer_generated","message":"Answer generated","answerLength":128}` | Model generation finished. `durationMs` is present only when generation code measures its own task duration. |
 | `status` | `{"step":"saving_conversation","message":"Saving the completed turn to conversation history"}` | Show the completed answer is being saved for later turns. |
 | `status` | `{"step":"conversation_saved","message":"Conversation turn saved"}` | Show conversation history persistence succeeded. |
 | `done` | `{}` | Mark the turn complete and stop the loading indicator. |
 | `error` | `{"message":"..."}` | Stop loading, preserve any partial answer, and offer Retry. This may occur after HTTP 200 because the stream has already started. |
 
-Every `status` event also includes a `requestId`, `elapsedMs`, and `durationMs`. Use `requestId`
-to find the corresponding saved trace. `durationMs` measures time since the preceding status
-event, so it is a diagnostic approximation for the intervening operation; it is not a provider
-billing metric. `done` means the answer and trace have both been saved.
+Every `status` event includes `requestId`, `elapsedMs`, and `eventIntervalMs`. `durationMs` is
+present only when the producing task measured its own duration; it is not inferred from event
+spacing and is not a provider billing metric. Use `requestId` to find the corresponding saved
+trace. `done` means the answer and trace have both been saved.
 
 After file selection, chunk retrieval runs ES keyword matching and, when `EMBEDDING` is configured,
 also runs vector similarity search. It merges both ranked lists, removes duplicate chunks, and
-returns a bounded set of candidates for relevance checking; the final `sources` list contains
-at most `topK` accepted passages. The relevance check receives summaries of the selected files
+returns a bounded set of candidates for answer-context processing; the final `sources` list contains
+at most `topK` passages. In `REVIEWED` mode, the relevance check receives summaries of selected files
 as context, so it can recognize a passage that describes a selected subject without repeating
 its name; it still rejects passages that clearly concern a conflicting entity or cannot help
-answer the question. Vector-only hits with ES score below `0.8` are discarded
-for answer generation; this is a conservative heuristic on the index's default cosine score,
-not a guarantee that higher-scoring passages answer the question. Keyword matching can find exact names even when semantic
+answer the question. Normal vector-only hits below the configured raw ES score threshold (default
+`0.8`) are excluded before RRF. If low-score fallback is explicitly enabled, `DIRECT` mode may retain
+up to the configured number of score-eligible, authorized, current-version candidates only when
+normal fusion is empty and keyword retrieval completed with no hits. These candidates are marked
+unverified; score is not a relevance guarantee. This is a heuristic on the score returned by the
+configured ES vector query; the live index mapping must be checked in the deployed environment.
+Keyword matching can find exact names even when semantic
 similarity ranks them poorly. The keyword query is ES `match`, so it is tokenized full-text
 matching, not a byte-for-byte exact filter. Without `EMBEDDING`, the keyword results are used
 alone. Retrieval failures produce `error`; they are not treated as zero matches.
-The `sources` event contains only passages accepted by the relevance check. Automatic `GENERAL`
+In `REVIEWED`, the `sources` event contains only passages accepted by the relevance check. In
+`DIRECT`, it contains authorized original candidates that passed source/context checks; any recovered
+ones carry `retrievalStatus: VECTOR_FALLBACK` in the trace mapping and remain unverified. Automatic `GENERAL`
 or `HISTORY`, and explicit `CHAT` or `GENERAL`, skip file-level and chunk-level retrieval statuses.
 
 ### Backend console logs and trace diagnostics
@@ -1680,7 +2831,7 @@ It is useful in these frontend flows:
 
 | Frontend location | When to call | Parameters | What to show |
 | --- | --- | --- | --- |
-| Knowledge-base content search | The user submits a keyword or phrase. | `query`; omit `documentId`. | Matching passages from all indexed documents, grouped or labeled by `fileName`, with source locations. |
+| Knowledge-base content search | The user submits a keyword or phrase. | `query`; omit `documentId`. | Matching passages from the caller's readable documents, grouped or labeled by `fileName`, with source locations. |
 | Search within a document | The user searches while viewing one document's metadata or details. | `query` and that document's `documentId`. | Only passages from that logical document. |
 | Search result pagination | The user selects another results page. | Keep the same `query`, `documentId`, and `size`; change `page`. | Replace the result list and update the page controls. |
 
@@ -1722,7 +2873,7 @@ Authorization: Bearer <accessToken>
 | Query parameter | Required | Default | Frontend use and constraints |
 | --- | --- | --- | --- |
 | `query` | Yes | None | The user's search text; non-blank, at most 500 characters after trimming. |
-| `documentId` | No | All documents | Pass the selected document's exact ID for within-document search; at most 200 characters after trimming. An empty value behaves like omission. |
+| `documentId` | No | All readable documents | Pass the selected document's exact ID for within-document search; at most 200 characters after trimming. Omit the parameter when no document is selected; do not send an empty string. An unauthorized existing ID returns `403`. |
 | `page` | No | `0` | Zero-based page index, non-negative. Start at `0`, not `1`. |
 | `size` | No | `20` | Number of hits per page, from `1` to `100`. The requested page must fit within the first 10,000 results: `(page + 1) * size <= 10000`. |
 | `filter.<field>` | No | None | Optional exact business Metadata filter, e.g. `filter.project_name=Ledger`. Only keys configured in `RAG_METADATA_FILTERABLE_FIELDS` are applied. Filters combine with document and embedding-model constraints. |
@@ -1827,6 +2978,8 @@ indexed before its passages can appear in search.
 | --- | --- | --- |
 | `400 Bad Request` | Blank or overlong `query`, invalid `page` or `size`, overlong `documentId`, or a page beyond the 10,000-result window. | Keep the entered text, show `error`, and let the user correct the search or return to an earlier page. |
 | `401 Unauthorized` | Missing, invalid, expired, or disabled-user bearer session. | Send the user through the application's login flow. |
+| `403 Forbidden` | The selected document exists but the caller lacks read access. | Refresh readable libraries and document choices; do not retry the same scope automatically. |
+| `404 Not Found` | The selected document does not exist. | Refresh the document list and clear the stale selection. |
 | `502 Bad Gateway` | The embedding provider or Elasticsearch could not complete the search. | Show a temporary search failure and allow retry. Do not present it as zero matches. |
 
 Examples of the common error response are `{"error":"query must not be blank"}` for `400`,
@@ -1843,6 +2996,52 @@ curl -G http://localhost:8080/api/search \
   -H 'Authorization: Bearer session-token' \
   --data-urlencode 'query=access policy' \
   --data-urlencode 'documentId=company-handbook'
+```
+
+### Test document retrieval without generating an answer
+
+`POST /api/search/test` accepts JSON and a bearer token. It runs the document retrieval path
+without writing a conversation or generating a final answer. Use this for an authorized search
+test page. The same current read policy and scope rules as chat apply.
+
+```json
+{"question":"What is the access policy?","knowledgeBaseId":"22222222-2222-4222-8222-222222222222","documentId":null,"documentIds":null,"topK":5,"assessEvidence":false}
+```
+
+| Field | Required | Default | Constraint |
+| --- | --- | --- | --- |
+| `question` | Yes | None | Nonblank, at most 2000 characters after trimming. |
+| `knowledgeBaseId` | No | All readable bases | Same scope rules as chat. |
+| `documentId` | No | All readable documents | Exact document ID; if `documentIds` is also sent, it must be included. |
+| `documentIds` | No | All readable documents | List of document IDs within the selected base, if any; same validation as chat. |
+| `topK` | No | Server default | Integer from 1 to 10. |
+| `assessEvidence` | No | `false` | When true, also runs evidence assessment. |
+
+Status: `200 OK`. The response contains `question`, `retrievalQuestion`, `rewritten`,
+`knowledgeBaseId`, `effectiveDocumentIds`, `evidenceAssessmentExecuted`,
+`evidenceSufficiency`, `expansionCount`, `outcome`, `stages`, `selectedDocuments`, `rankings`,
+`candidates`, and `sources`. `outcome` is `MATCHED`, `NO_MATCH`, `EVIDENCE_NOT_ACCEPTED`, or
+`TECHNICAL_FAILURE`; `evidenceSufficiency` is `NOT_EXECUTED` when assessment did not run.
+`stages` contains progress maps with a `step` field; `rankings` contains per-document retrieval
+rankings; `candidates` are retrieved chunks and `sources` are accepted chunks. Chunk objects use
+the passage-search result schema above. Arrays may be empty.
+
+| Result field | Shape and frontend use |
+| --- | --- |
+| `effectiveDocumentIds` | Array of document IDs after applying the caller's read grants and explicit selectors; show the actual tested scope. |
+| `selectedDocuments[]` | Profile with `documentId`, `documentVersion`, `fileName`, `summary`, `metadataDescription`, `summaryStatus`, `summaryCoverage`, `score`. |
+| `rankings[]` | One retrieval pass and document: `pass`, `documentId`, `lexical`, `vector`, `fused`, `vectorStatus`, `fusionStatus`. Each ranking item has `hit`, one-based `rank`, `score`, `scoreType`, and `includedInFusion`. |
+| `candidates[]`, `sources[]` | Passage objects with `documentId`, `ingestionId`, `fileName`, `documentType`, `chunkIndex`, `content`, `startOffset`, `endOffset`, `sourceReferences`, `score`. Render as text, not HTML. |
+| `stages[]` | Progress objects; use `step` for a stable event key and show `message` when present. Other fields vary by step. |
+
+Invalid input returns `400`; nonexistent selected IDs return `404`; unauthorized existing IDs
+return `403`; an invalid bearer token returns `401`. Provider or search-index failures may return
+`502` or `503` according to the failing dependency. Do not interpret these errors as `NO_MATCH`.
+
+```shell
+curl -X POST http://localhost:8080/api/search/test \
+  -H 'Authorization: Bearer session-token' -H 'Content-Type: application/json' \
+  -d '{"question":"What is the access policy?","topK":5,"assessEvidence":false}'
 ```
 
 ## Chunking Behavior

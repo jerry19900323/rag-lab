@@ -28,14 +28,15 @@ public class JdbcDocumentMetadataStore implements DocumentMetadataStore {
                 INSERT INTO rag_documents (
                     document_id, file_name, document_type, document_hash,
                     character_count, chunk_count, current_ingestion_id,
-                    status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, NULL, 'PROCESSING', ?, ?)
+                    status, created_at, updated_at, knowledge_base_id
+                ) VALUES (?, ?, ?, ?, ?, ?, NULL, 'PROCESSING', ?, ?, COALESCE(?, '00000000-0000-0000-0000-000000000000'))
                 ON DUPLICATE KEY UPDATE
-                    status = 'PROCESSING', updated_at = VALUES(updated_at)
+                    status = 'PROCESSING', updated_at = VALUES(updated_at),
+                    knowledge_base_id = COALESCE(?, knowledge_base_id)
                 """,
                 metadata.documentId(), metadata.fileName(), metadata.documentType(),
                 metadata.documentHash(), metadata.characterCount(), metadata.chunkCount(),
-                startedAt, startedAt);
+                startedAt, startedAt, metadata.knowledgeBaseId(), metadata.knowledgeBaseId());
         jdbcTemplate.update("""
                 INSERT INTO rag_ingestions (
                     ingestion_id, document_id, document_hash, status,
@@ -70,6 +71,14 @@ public class JdbcDocumentMetadataStore implements DocumentMetadataStore {
                 metadata.documentSummary(), metadata.documentMetadataJson(), metadata.systemMetadataJson(),
                 metadata.documentSummaryStatus(), metadata.documentSummaryCoverage(),
                 completion, metadata.documentId());
+        jdbcTemplate.update("""
+                INSERT INTO rag_es_generation_cleanup
+                    (document_id, keep_ingestion_id, ready_at, created_at)
+                VALUES (?, ?, DATE_ADD(?, INTERVAL 60 SECOND), ?)
+                ON DUPLICATE KEY UPDATE
+                    keep_ingestion_id = VALUES(keep_ingestion_id),
+                    ready_at = VALUES(ready_at)
+                """, metadata.documentId(), metadata.ingestionId(), completion, completion);
     }
 
     @Override

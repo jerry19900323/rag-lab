@@ -48,12 +48,19 @@ public class WebPageImportService {
     }
 
     public WebPageIndexingResult index(WebPageImportRequest request) {
+        return index(request, request.knowledgeBaseId());
+    }
+
+    public WebPageIndexingResult index(WebPageImportRequest request, String knowledgeBaseId) {
         CrawlResult crawl = crawl(request);
         DocumentProcessingResult processed = processingService.preview(
                 crawl.document(), request.maxCharacters(), request.overlapCharacters());
-        DocumentIndexingResult indexed = indexingService.indexProcessed(
-                processed, request.documentId(), hashService.hashText(crawl.document().content()),
-                "WEB_PAGE", request.url(), "text/html");
+        String hash = hashService.hashText(crawl.document().content());
+        DocumentIndexingResult indexed = knowledgeBaseId == null
+                ? indexingService.indexProcessed(processed, request.documentId(), hash,
+                        "WEB_PAGE", request.url(), "text/html")
+                : indexingService.indexProcessed(processed, request.documentId(), hash,
+                        "WEB_PAGE", request.url(), "text/html", knowledgeBaseId);
         return new WebPageIndexingResult(
                 request.url(), request.followPagination(), crawl.pages(), indexed);
     }

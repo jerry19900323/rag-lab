@@ -10,9 +10,29 @@ public interface DocumentMetadataQuery {
 
     long countDocuments(String document);
 
+    default List<DocumentSummary> findDocumentsInBase(int page, int size, String document, String knowledgeBaseId) {
+        throw new UnsupportedOperationException("Knowledge-base document listing is not implemented");
+    }
+
+    default long countDocumentsInBase(String document, String knowledgeBaseId) {
+        throw new UnsupportedOperationException("Knowledge-base document counting is not implemented");
+    }
+
+    default List<DocumentSummary> findDocumentsInBases(int page, int size, String document,
+            List<String> knowledgeBaseIds) {
+        throw new UnsupportedOperationException("Authorized document listing is not implemented");
+    }
+
+    default long countDocumentsInBases(String document, List<String> knowledgeBaseIds) {
+        throw new UnsupportedOperationException("Authorized document counting is not implemented");
+    }
+
     Optional<DocumentSummary> findDocument(String documentId);
 
     List<DocumentSummary> findByExactFileName(String fileName, int limit);
+
+    /** Restricts filename hints before counting or exposing matches to the caller. */
+    List<DocumentSummary> findByExactFileName(String fileName, int limit, List<String> documentIds);
 
     List<IngestionSummary> findIngestions(String documentId, int page, int size);
 

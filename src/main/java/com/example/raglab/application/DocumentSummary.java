@@ -16,7 +16,16 @@ public record DocumentSummary(
         Instant updatedAt,
         String summary,
         String summaryStatus,
-        String summaryCoverage) {
+        String summaryCoverage,
+        String knowledgeBaseId) {
+    public DocumentSummary(String documentId, String fileName, String documentType,
+            String documentHash, int characterCount, int chunkCount, String currentIngestionId,
+            String status, Instant createdAt, Instant updatedAt, String summary,
+            String summaryStatus, String summaryCoverage) {
+        this(documentId, fileName, documentType, documentHash, characterCount, chunkCount,
+                currentIngestionId, status, createdAt, updatedAt, summary, summaryStatus,
+                summaryCoverage, null);
+    }
     public DocumentSummary(String documentId, String fileName, String documentType,
             String documentHash, int characterCount, int chunkCount,
             String currentIngestionId, String status, Instant createdAt, Instant updatedAt) {

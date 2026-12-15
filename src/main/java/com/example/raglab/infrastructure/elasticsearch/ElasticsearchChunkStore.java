@@ -30,7 +30,7 @@ public class ElasticsearchChunkStore {
     }
 
     /**
-     * Writes a new ingestion generation, then removes older generations of the same document.
+     * Stages a new ingestion generation without touching the currently active generation.
      * A failed bulk write is cleaned up without deleting the previously active generation.
      */
     public void replaceDocumentChunks(
@@ -49,10 +49,45 @@ public class ElasticsearchChunkStore {
                 cleanupFailedGeneration(documentId, ingestionId);
                 throw new ChunkStoreException("Elasticsearch bulk write failed: " + failures);
             }
-            deleteOlderGenerations(documentId, ingestionId);
         } catch (IOException exception) {
             cleanupFailedGeneration(documentId, ingestionId);
             throw new ChunkStoreException("Could not write document chunks to Elasticsearch", exception);
+        }
+    }
+
+    /** Called only after MySQL has committed the new current ingestion. */
+    public void deleteOlderGenerations(String documentId, String ingestionId) {
+        try {
+            var response = elasticsearchClient.deleteByQuery(new DeleteByQueryRequest.Builder()
+                    .index(RagChunkIndexDefinition.INDEX_ALIAS).refresh(true)
+                    .query(query -> query.bool(bool -> bool
+                            .filter(filter -> filter.term(term -> term.field("documentId").value(documentId)))
+                            .mustNot(excluded -> excluded.term(term -> term.field("ingestionId")
+                                    .value(ingestionId)))))
+                    .build());
+            if (!response.failures().isEmpty() || response.versionConflicts() > 0
+                    || Boolean.TRUE.equals(response.timedOut()))
+                throw new ChunkDeleteException("Elasticsearch did not remove all old document generations");
+        } catch (IOException exception) {
+            throw new ChunkDeleteException("Could not remove old document generations", exception);
+        }
+    }
+
+    /** Removes an unpublished generation after a failed database switch. */
+    public void deleteGeneration(String documentId, String ingestionId) {
+        try {
+            var response = elasticsearchClient.deleteByQuery(new DeleteByQueryRequest.Builder()
+                    .index(RagChunkIndexDefinition.INDEX_ALIAS).refresh(true)
+                    .query(query -> query.bool(bool -> bool
+                            .filter(filter -> filter.term(term -> term.field("documentId").value(documentId)))
+                            .filter(filter -> filter.term(term -> term.field("ingestionId")
+                                    .value(ingestionId)))))
+                    .build());
+            if (!response.failures().isEmpty() || response.versionConflicts() > 0
+                    || Boolean.TRUE.equals(response.timedOut()))
+                throw new ChunkDeleteException("Elasticsearch did not remove the unpublished generation");
+        } catch (IOException exception) {
+            throw new ChunkDeleteException("Could not remove the unpublished generation", exception);
         }
     }
 
@@ -77,12 +112,16 @@ public class ElasticsearchChunkStore {
     }
 
     /** Loads one current document generation for summary-only regeneration. */
-    public List<ElasticsearchChunkDocument> loadDocumentGeneration(String documentId) {
+    public List<ElasticsearchChunkDocument> loadDocumentGeneration(String documentId, String ingestionId) {
         try {
             SearchResponse<ElasticsearchChunkDocument> response = elasticsearchClient.search(
                     new SearchRequest.Builder().index(RagChunkIndexDefinition.INDEX_ALIAS)
                             .size(MAX_DOCUMENT_REFRESH_CHUNKS).trackTotalHits(track -> track.enabled(true))
-                            .query(query -> query.term(term -> term.field("documentId").value(documentId)))
+                            .query(query -> query.bool(bool -> bool
+                                    .filter(filter -> filter.term(term -> term.field("documentId")
+                                            .value(documentId)))
+                                    .filter(filter -> filter.term(term -> term.field("ingestionId")
+                                            .value(ingestionId)))))
                             .build(), ElasticsearchChunkDocument.class);
             long total = response.hits().total() == null ? response.hits().hits().size()
                     : response.hits().total().value();
@@ -131,21 +170,6 @@ public class ElasticsearchChunkStore {
                 .id(chunk.elasticsearchId())
                 .document(chunk))));
         return request.build();
-    }
-
-    private void deleteOlderGenerations(String documentId, String ingestionId) throws IOException {
-        DeleteByQueryRequest request = new DeleteByQueryRequest.Builder()
-                .index(RagChunkIndexDefinition.INDEX_ALIAS)
-                .refresh(true)
-                .query(query -> query.bool(bool -> bool
-                        .filter(filter -> filter.term(term -> term
-                                .field("documentId")
-                                .value(documentId)))
-                        .mustNot(mustNot -> mustNot.term(term -> term
-                                .field("ingestionId")
-                                .value(ingestionId)))))
-                .build();
-        elasticsearchClient.deleteByQuery(request);
     }
 
     private void cleanupFailedGeneration(String documentId, String ingestionId) {

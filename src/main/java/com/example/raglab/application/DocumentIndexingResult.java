@@ -14,7 +14,14 @@ public record DocumentIndexingResult(
         Instant indexedAt,
         String summary,
         String summaryStatus,
-        String summaryCoverage) {
+        String summaryCoverage,
+        String knowledgeBaseId) {
+    public DocumentIndexingResult(String documentId, String ingestionId, String fileName,
+            String documentType, String documentHash, int characterCount, int chunkCount,
+            Instant indexedAt, String summary, String summaryStatus, String summaryCoverage) {
+        this(documentId, ingestionId, fileName, documentType, documentHash, characterCount,
+                chunkCount, indexedAt, summary, summaryStatus, summaryCoverage, null);
+    }
     public DocumentIndexingResult(String documentId, String ingestionId, String fileName,
             String documentType, String documentHash, int characterCount, int chunkCount,
             Instant indexedAt) {

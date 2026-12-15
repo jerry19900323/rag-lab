@@ -3,7 +3,15 @@ package com.example.raglab.application;
 /** Validated routing output used by retrieval and diagnostics. */
 public record ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint,
         java.util.Map<String, String> metadataFilters, boolean documentEvidenceRequired,
-        KnowledgeBaseSearchIntent knowledgeBaseSearchIntent, boolean crossDocumentIdentityRequired) {
+        KnowledgeBaseSearchIntent knowledgeBaseSearchIntent, boolean crossDocumentIdentityRequired,
+        java.util.List<String> evidenceFacts) {
+
+    public ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint,
+            java.util.Map<String, String> metadataFilters, boolean documentEvidenceRequired,
+            KnowledgeBaseSearchIntent knowledgeBaseSearchIntent, boolean crossDocumentIdentityRequired) {
+        this(route, searchQuery, reason, documentHint, metadataFilters, documentEvidenceRequired,
+                knowledgeBaseSearchIntent, crossDocumentIdentityRequired, java.util.List.of());
+    }
 
     public ChatRoutingDecision(ChatRoute route, String searchQuery, String reason, String documentHint) {
         this(route, searchQuery, reason, documentHint, java.util.Map.of(), false,
@@ -50,5 +58,7 @@ public record ChatRoutingDecision(ChatRoute route, String searchQuery, String re
                 : java.util.Map.copyOf(metadataFilters);
         knowledgeBaseSearchIntent = knowledgeBaseSearchIntent == null
                 ? KnowledgeBaseSearchIntent.UNCERTAIN : knowledgeBaseSearchIntent;
+        evidenceFacts = evidenceFacts == null ? java.util.List.of() : evidenceFacts.stream()
+                .filter(value -> value != null && !value.isBlank()).map(String::trim).distinct().limit(8).toList();
     }
 }

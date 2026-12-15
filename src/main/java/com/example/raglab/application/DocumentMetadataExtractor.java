@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -32,10 +34,18 @@ public class DocumentMetadataExtractor {
             "ORGANIZATION", "DEPARTMENT", "ROLE", "REGION", "PRODUCT", "PRODUCT_VERSION", "OTHER");
     private final ModelSelectionResolver models;
     private final ChatCompletionClient completion;
+    private final boolean deduplicateInputOverlap;
 
     public DocumentMetadataExtractor(ModelSelectionResolver models, ChatCompletionClient completion) {
+        this(models, completion, false);
+    }
+
+    @Autowired
+    public DocumentMetadataExtractor(ModelSelectionResolver models, ChatCompletionClient completion,
+            @Value("${rag.metadata.input.deduplicate-overlap:false}") boolean deduplicateInputOverlap) {
         this.models = models;
         this.completion = completion;
+        this.deduplicateInputOverlap = deduplicateInputOverlap;
     }
 
     /** 优先使用专用信息提取模型；未配置时回退到摘要、回答或聊天模型，并逐项核对原文。 */
@@ -62,13 +72,19 @@ public class DocumentMetadataExtractor {
             String content = document.chunks().stream().map(chunk -> chunk.content())
                     .collect(java.util.stream.Collectors.joining("\n"));
             List<Map<String, Object>> extracted = new ArrayList<>();
-            List<String> windows = samples(document);
+            MetadataSampleSet sampleSet = buildMetadataSamples(document, deduplicateInputOverlap);
+            List<String> windows = sampleSet.windows();
             logger.info("Metadata windows prepared: analysisId={}, task=METADATA, windowCount={}, "
-                            + "sourceCharacters={}, sampleCharacters={}, windowLengths={}, chunkCount={}, "
-                            + "firstChunkIndex={}, lastChunkIndex={}, windowPreparationMs={}",
-                    MDC.get("analysisId"), windows.size(),
-                    content.length(), windows.stream().mapToInt(String::length).sum(),
-                    windows.stream().map(String::length).toList(), document.chunks().size(),
+                            + "sourceCharacters={}, chunkJoinedCharacters={}, legacySampleCharacters={}, "
+                            + "sampleCharacters={}, overlapCharactersRemoved={}, overlapDeduplicationEnabled={}, "
+                            + "overlapDeduplicationApplied={}, overlapDeduplicationRatio={}, fallbackReason={}, "
+                            + "windowLengths={}, chunkCount={}, firstChunkIndex={}, lastChunkIndex={}, "
+                            + "windowPreparationMs={}",
+                    MDC.get("analysisId"), windows.size(), document.characterCount(),
+                    content.length(), sampleSet.legacySampleCharacters(), sampleSet.sampleCharacters(),
+                    sampleSet.overlapCharactersRemoved(), deduplicateInputOverlap,
+                    sampleSet.overlapDeduplicationApplied(), sampleSet.overlapDeduplicationRatio(),
+                    sampleSet.fallbackReason(), windows.stream().map(String::length).toList(), document.chunks().size(),
                     document.chunks().isEmpty() ? -1 : document.chunks().get(0).index(),
                     document.chunks().isEmpty() ? -1
                             : document.chunks().get(document.chunks().size() - 1).index(),
@@ -1109,10 +1125,75 @@ public class DocumentMetadataExtractor {
         }
     }
 
-    private List<String> samples(DocumentProcessingResult document) {
+    /**
+     * 构造 Metadata 模型输入窗口。启用去重时只剔除 offset 已证明重复的 Chunk 前缀；
+     * 无法完整、连续地重建原文时使用旧输入，避免静默遗漏正文。
+     */
+    MetadataSampleSet buildMetadataSamples(DocumentProcessingResult document, boolean deduplicateOverlap) {
+        List<MetadataChunkText> originalChunks = document.chunks().stream()
+                .map(chunk -> new MetadataChunkText(chunk.index(), chunk.content())).toList();
+        List<String> legacyWindows = buildWindows(originalChunks);
+        int legacySampleCharacters = totalCharacters(legacyWindows);
+        if (!deduplicateOverlap) {
+            return new MetadataSampleSet(legacyWindows, legacySampleCharacters, 0, false, "DISABLED");
+        }
+
+        UniqueChunkText unique = uniqueChunkText(document);
+        if (unique.fallbackReason() != null) {
+            return new MetadataSampleSet(legacyWindows, legacySampleCharacters, 0, false,
+                    unique.fallbackReason());
+        }
+        List<String> windows = buildWindows(unique.chunks());
+        return new MetadataSampleSet(windows, legacySampleCharacters, unique.overlapCharactersRemoved(), true, "NONE");
+    }
+
+    private UniqueChunkText uniqueChunkText(DocumentProcessingResult document) {
+        if (document.characterCount() < 0) return UniqueChunkText.fallback("INVALID_DOCUMENT_LENGTH");
+        List<MetadataChunkText> result = new ArrayList<>();
+        StringBuilder reconstructed = new StringBuilder(document.characterCount());
+        int previousIndex = -1;
+        int removed = 0;
+        for (var chunk : document.chunks()) {
+            if (chunk.index() <= previousIndex) return UniqueChunkText.fallback("CHUNK_ORDER_INVALID");
+            previousIndex = chunk.index();
+            if (chunk.startOffset() < 0 || chunk.endOffset() < chunk.startOffset()
+                    || chunk.endOffset() > document.characterCount()
+                    || chunk.content().length() != chunk.endOffset() - chunk.startOffset()) {
+                return UniqueChunkText.fallback("OFFSET_OUT_OF_RANGE");
+            }
+            if (chunk.content().isEmpty()) {
+                if (chunk.startOffset() != reconstructed.length() || chunk.endOffset() != reconstructed.length())
+                    return UniqueChunkText.fallback("EMPTY_CHUNK_OFFSET_MISMATCH");
+                result.add(new MetadataChunkText(chunk.index(), ""));
+                continue;
+            }
+            int coveredEnd = reconstructed.length();
+            if (chunk.startOffset() > coveredEnd) return UniqueChunkText.fallback("OFFSET_GAP");
+            if (chunk.endOffset() <= coveredEnd) return UniqueChunkText.fallback("OVERLAP_RANGE_INVALID");
+
+            int overlap = coveredEnd - chunk.startOffset();
+            if (overlap > chunk.content().length()) return UniqueChunkText.fallback("OVERLAP_RANGE_INVALID");
+            if (overlap > 0) {
+                String alreadyCovered = reconstructed.substring(chunk.startOffset(), coveredEnd);
+                if (!alreadyCovered.equals(chunk.content().substring(0, overlap)))
+                    return UniqueChunkText.fallback("OVERLAP_CONTENT_MISMATCH");
+                removed += overlap;
+            }
+            String uniqueText = chunk.content().substring(overlap);
+            reconstructed.append(uniqueText);
+            if (reconstructed.length() != chunk.endOffset())
+                return UniqueChunkText.fallback("OFFSET_RECONSTRUCTION_MISMATCH");
+            result.add(new MetadataChunkText(chunk.index(), uniqueText));
+        }
+        if (reconstructed.length() != document.characterCount())
+            return UniqueChunkText.fallback("INCOMPLETE_SOURCE_COVERAGE");
+        return new UniqueChunkText(List.copyOf(result), removed, null);
+    }
+
+    private List<String> buildWindows(List<MetadataChunkText> chunks) {
         List<String> windows = new ArrayList<>();
         StringBuilder current = new StringBuilder();
-        for (var chunk : document.chunks()) {
+        for (MetadataChunkText chunk : chunks) {
             String header = "\n[Chunk " + chunk.index() + "]\n";
             String content = chunk.content();
             int offset = 0;
@@ -1131,6 +1212,34 @@ public class DocumentMetadataExtractor {
         }
         if (!current.isEmpty()) windows.add(current.toString());
         return windows;
+    }
+
+    private int totalCharacters(List<String> windows) {
+        return windows.stream().mapToInt(String::length).sum();
+    }
+
+    record MetadataSampleSet(List<String> windows, int legacySampleCharacters,
+            int overlapCharactersRemoved, boolean overlapDeduplicationApplied, String fallbackReason) {
+        MetadataSampleSet {
+            windows = List.copyOf(windows);
+        }
+
+        int sampleCharacters() {
+            return windows.stream().mapToInt(String::length).sum();
+        }
+
+        double overlapDeduplicationRatio() {
+            return legacySampleCharacters == 0 ? 0.0 : (double) overlapCharactersRemoved / legacySampleCharacters;
+        }
+    }
+
+    private record MetadataChunkText(int index, String content) {}
+
+    private record UniqueChunkText(List<MetadataChunkText> chunks, int overlapCharactersRemoved,
+            String fallbackReason) {
+        private static UniqueChunkText fallback(String reason) {
+            return new UniqueChunkText(List.of(), 0, reason);
+        }
     }
 
     private String safeReason(RuntimeException exception) {

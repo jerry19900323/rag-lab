@@ -31,8 +31,8 @@ spring:
     name: rag-lab
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 5MB
+      max-file-size: 50MB
+      max-request-size: 51MB
 
 server:
   port: ${SERVER_PORT:8080}
@@ -51,29 +51,52 @@ logging:
       total-size-cap: ${RAG_LOG_TOTAL_SIZE_CAP:100MB}
 
 rag:
+  evidence:
+    mode: DIRECT
+  retrieval:
+    vector:
+      min-score: 0.8
+      fallback:
+        enabled: true
+        min-score: 0.75
+        top-k: 3
   chat:
+    default-top-k: ${RAG_CHAT_DEFAULT_TOP_K:5}
     history-max-turns: ${CHAT_HISTORY_MAX_TURNS:10}
     history-ttl: ${CHAT_HISTORY_TTL:24h}
     document-profile-candidates: ${RAG_DOCUMENT_PROFILE_CANDIDATES:5}
     document-selection-limit: ${RAG_DOCUMENT_SELECTION_LIMIT:3}
     retrieval-expansion-enabled: ${RAG_RETRIEVAL_EXPANSION_ENABLED:true}
     retrieval-expansion-max: ${RAG_RETRIEVAL_EXPANSION_MAX:1}
+    request-threads: ${RAG_CHAT_REQUEST_THREADS:8}
+    request-queue-capacity: ${RAG_CHAT_REQUEST_QUEUE_CAPACITY:64}
+  search:
+    elasticsearch-threads: ${RAG_SEARCH_ES_THREADS:4}
+    elasticsearch-queue-capacity: ${RAG_SEARCH_ES_QUEUE_CAPACITY:64}
+    embedding-threads: ${RAG_SEARCH_EMBEDDING_THREADS:2}
+    embedding-queue-capacity: ${RAG_SEARCH_EMBEDDING_QUEUE_CAPACITY:32}
   model-config:
     encryption-key: ${MODEL_CONFIG_ENCRYPTION_KEY:}
   elasticsearch:
     initialize-index: ${ES_INITIALIZE_INDEX:true}
   indexing:
     lock-ttl: ${INDEXING_LOCK_TTL:5m}
+    executor-queue-capacity: ${RAG_INGESTION_QUEUE_CAPACITY:64}
+    async-threads: ${RAG_INDEX_ASYNC_THREADS:2}
+    async-queue-capacity: ${RAG_INDEX_ASYNC_QUEUE_CAPACITY:16}
+    async-job-ttl: ${RAG_INDEX_ASYNC_JOB_TTL:24h}
   document-summary:
     input-window-characters: ${DOCUMENT_SUMMARY_INPUT_WINDOW_CHARACTERS:10000}
     output-tokens: ${DOCUMENT_SUMMARY_OUTPUT_TOKENS:1200}
     max-output-characters: ${DOCUMENT_SUMMARY_MAX_OUTPUT_CHARACTERS:5000}
     reference-characters: ${DOCUMENT_SUMMARY_REFERENCE_CHARACTERS:500}
   metadata:
+    input:
+      deduplicate-overlap: ${RAG_METADATA_INPUT_DEDUPLICATE_OVERLAP:false}
     filterable-fields: ${RAG_METADATA_FILTERABLE_FIELDS:title,topics,keywords,entity_names}
   auth:
     captcha-ttl: ${CAPTCHA_TTL:2m}
-    session-ttl: ${AUTH_SESSION_TTL:8h}åå
+    session-ttl: ${AUTH_SESSION_TTL:12h}
   web:
     connect-timeout: ${WEB_CONNECT_TIMEOUT:5s}
     request-timeout: ${WEB_REQUEST_TIMEOUT:15s}

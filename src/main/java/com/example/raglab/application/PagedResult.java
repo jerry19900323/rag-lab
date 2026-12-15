@@ -8,7 +8,12 @@ public record PagedResult<T>(
         int page,
         int size,
         long totalElements,
-        int totalPages) {
+        int totalPages,
+        String totalHitsRelation) {
+
+    public PagedResult(List<T> items, int page, int size, long totalElements, int totalPages) {
+        this(items, page, size, totalElements, totalPages, null);
+    }
 
     public PagedResult {
         items = List.copyOf(items);
@@ -16,6 +21,12 @@ public record PagedResult<T>(
 
     public static <T> PagedResult<T> of(List<T> items, int page, int size, long totalElements) {
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
-        return new PagedResult<>(items, page, size, totalElements, totalPages);
+        return new PagedResult<>(items, page, size, totalElements, totalPages, null);
+    }
+
+    public static <T> PagedResult<T> of(List<T> items, int page, int size, long totalElements,
+            String totalHitsRelation) {
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
+        return new PagedResult<>(items, page, size, totalElements, totalPages, totalHitsRelation);
     }
 }
