@@ -10,6 +10,8 @@ import com.example.raglab.application.PagedResult;
 import com.example.raglab.application.DocumentMetadataQuery;
 import com.example.raglab.application.HistoricalSource;
 import com.example.raglab.application.DocumentScopeService;
+import com.example.raglab.application.ChatExecutionContext;
+import com.example.raglab.application.ConversationDiagnostics;
 import com.example.raglab.infrastructure.auth.BearerAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -22,6 +24,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.slf4j.Logger;
@@ -43,15 +47,43 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/api/chat")
 public class ChatController {
     private static final Logger logger = LoggerFactory.getLogger(ChatController.class);
-    private static final long CHAT_STREAM_TIMEOUT_MS = 120_000L;
     private final ChatService service;
     private final ConversationHistoryService history;
     private final ChatTraceService traces;
     private final Executor chatRequestExecutor;
     private final DocumentMetadataQuery documents;
     private final DocumentScopeService documentScopes;
+    private final ChatTimeoutSettings timeoutSettings;
+    private final ChatExecutionScheduler lifecycleScheduler;
 
     @Autowired
+    public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces,
+            ObjectProvider<ChatRequestExecutor> chatRequestExecutor,
+            ObjectProvider<DocumentMetadataQuery> documents,
+            ObjectProvider<DocumentScopeService> documentScopes,
+            ObjectProvider<ChatTimeoutSettings> timeoutSettings,
+            ObjectProvider<ChatExecutionScheduler> lifecycleScheduler) {
+        this.service = service;
+        this.history = history;
+        this.traces = traces;
+        this.chatRequestExecutor = chatRequestExecutor.getIfAvailable();
+        this.documents = documents.getIfAvailable();
+        this.documentScopes = documentScopes.getIfAvailable();
+        this.timeoutSettings = timeoutSettings.getIfAvailable(ChatController::defaultTimeoutSettings);
+        this.lifecycleScheduler = lifecycleScheduler.getIfAvailable(ChatExecutionScheduler::new);
+    }
+
+    public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces) {
+        this.service = service;
+        this.history = history;
+        this.traces = traces;
+        this.chatRequestExecutor = null;
+        this.documents = null;
+        this.documentScopes = null;
+        this.timeoutSettings = defaultTimeoutSettings();
+        this.lifecycleScheduler = new ChatExecutionScheduler();
+    }
+
     public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces,
             ObjectProvider<ChatRequestExecutor> chatRequestExecutor,
             ObjectProvider<DocumentMetadataQuery> documents,
@@ -62,15 +94,8 @@ public class ChatController {
         this.chatRequestExecutor = chatRequestExecutor.getIfAvailable();
         this.documents = documents.getIfAvailable();
         this.documentScopes = documentScopes.getIfAvailable();
-    }
-
-    public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces) {
-        this.service = service;
-        this.history = history;
-        this.traces = traces;
-        this.chatRequestExecutor = null;
-        this.documents = null;
-        this.documentScopes = null;
+        this.timeoutSettings = defaultTimeoutSettings();
+        this.lifecycleScheduler = new ChatExecutionScheduler();
     }
 
     public ChatController(ChatService service, ConversationHistoryService history, ChatTraceService traces,
@@ -81,12 +106,20 @@ public class ChatController {
         this.chatRequestExecutor = chatRequestExecutor.getIfAvailable();
         this.documents = null;
         this.documentScopes = null;
+        this.timeoutSettings = defaultTimeoutSettings();
+        this.lifecycleScheduler = new ChatExecutionScheduler();
     }
 
     @PostMapping("/conversations")
     @ResponseStatus(HttpStatus.CREATED)
     public ConversationHistoryService.ConversationView createConversation(HttpServletRequest request) {
-        return history.create(userId(request));
+        long userId = userId(request);
+        ConversationHistoryService.ConversationView created = history.create(userId);
+        logger.info("Chat conversation identity diagnostic: stage=conversation_created, userIdFingerprint={}, "
+                        + "resolvedConversationIdFingerprint={}, conversationIdSource=SERVER_CREATED",
+                ConversationDiagnostics.userFingerprint(userId),
+                ConversationDiagnostics.conversationFingerprint(created.conversationId()));
+        return created;
     }
 
     @GetMapping("/conversations")
@@ -148,38 +181,94 @@ public class ChatController {
 
     @PostMapping("/ask")
     public ChatResponse ask(@RequestBody ChatRequest request, HttpServletRequest httpRequest) {
-        return service.ask(request, userId(httpRequest));
+        long userId = userId(httpRequest);
+        logConversationRequest("sync_request_received", request, userId);
+        return service.ask(request, userId);
     }
 
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody ChatRequest request, HttpServletRequest httpRequest) {
         long userId = userId(httpRequest);
+        logConversationRequest("sse_request_received", request, userId);
         service.validateScope(request, userId);
-        SseEmitter emitter = new SseEmitter(CHAT_STREAM_TIMEOUT_MS);
+        long sseTimeoutMs = timeoutSettings.sseContainer().toMillis();
+        long executionTimeoutMs = timeoutSettings.execution().toMillis();
+        long modelCallTimeoutMs = timeoutSettings.modelCall().toMillis();
+        long heartbeatMs = timeoutSettings.heartbeat().toMillis();
+        SseEmitter emitter = new SseEmitter(sseTimeoutMs);
         AtomicReference<String> requestId = new AtomicReference<>("pending");
         AtomicReference<String> lastStep = new AtomicReference<>("accepted");
         AtomicBoolean terminal = new AtomicBoolean();
         AtomicReference<FutureTask<Void>> execution = new AtomicReference<>();
         long acceptedNanos = System.nanoTime();
+        ChatExecutionContext executionContext = new ChatExecutionContext(acceptedNanos,
+                timeoutSettings.execution(), timeoutSettings.modelCall());
         AtomicLong firstStatusMs = new AtomicLong(-1);
         AtomicLong firstTokenMs = new AtomicLong(-1);
-        logger.info("Chat SSE stream accepted: timeoutMs={}", CHAT_STREAM_TIMEOUT_MS);
+        AtomicReference<ScheduledFuture<?>> deadlineTask = new AtomicReference<>();
+        AtomicReference<ScheduledFuture<?>> heartbeatTask = new AtomicReference<>();
+        Runnable cleanup = () -> {
+            ScheduledFuture<?> deadline = deadlineTask.getAndSet(null);
+            if (deadline != null) deadline.cancel(false);
+            ScheduledFuture<?> heartbeat = heartbeatTask.getAndSet(null);
+            if (heartbeat != null) heartbeat.cancel(false);
+        };
+        logger.info("Chat SSE stream accepted: sseContainerTimeoutMs={}, executionTimeoutMs={}, "
+                        + "connectTimeoutMs={}, "
+                        + "modelCallTimeoutMs={}, heartbeatIntervalMs={}",
+                sseTimeoutMs, executionTimeoutMs, timeoutSettings.connect().toMillis(), modelCallTimeoutMs,
+                heartbeatMs);
+        deadlineTask.set(lifecycleScheduler.schedule(() -> {
+            if (!terminal.compareAndSet(false, true)) return;
+            executionContext.terminate(ChatExecutionContext.Termination.APPLICATION_TIMEOUT);
+            FutureTask<Void> pending = execution.get();
+            boolean cancellationRequested = pending != null && pending.cancel(true);
+            boolean errorDelivered = sendTerminal(emitter, "error", Map.of(
+                    "message", "Chat request exceeded the application execution limit",
+                    "code", "APPLICATION_TIMEOUT", "timeoutType", "APPLICATION"));
+            logger.warn("Chat application deadline reached: requestId={}, lastStep={}, timeoutMs={}, elapsedMs={}, "
+                            + "remainingBudgetMs=0, firstStatusMs={}, firstTokenMs={}, cancellationRequested={}, "
+                            + "errorEventDelivered={}", requestId.get(), lastStep.get(), executionTimeoutMs,
+                    elapsedMs(acceptedNanos), observedOrMissing(firstStatusMs), observedOrMissing(firstTokenMs),
+                    cancellationRequested, errorDelivered);
+            cleanup.run();
+            emitter.complete();
+        }, executionTimeoutMs, TimeUnit.MILLISECONDS));
+        heartbeatTask.set(lifecycleScheduler.scheduleAtFixedRate(() -> {
+            if (terminal.get()) return;
+            try {
+                emitter.send(SseEmitter.event().comment("heartbeat"));
+            } catch (IOException | IllegalStateException exception) {
+                if (!terminal.compareAndSet(false, true)) return;
+                executionContext.terminate(ChatExecutionContext.Termination.CLIENT_DISCONNECT);
+                FutureTask<Void> pending = execution.get();
+                boolean cancellationRequested = pending != null && pending.cancel(true);
+                logger.info("Chat SSE heartbeat detected a disconnected client: requestId={}, lastStep={}, "
+                                + "elapsedMs={}, cancellationRequested={}", requestId.get(), lastStep.get(),
+                        elapsedMs(acceptedNanos), cancellationRequested);
+                cleanup.run();
+            }
+        }, heartbeatMs, heartbeatMs, TimeUnit.MILLISECONDS));
         emitter.onTimeout(() -> {
             if (!terminal.compareAndSet(false, true)) return;
+            executionContext.terminate(ChatExecutionContext.Termination.SSE_CONTAINER_TIMEOUT);
             FutureTask<Void> pending = execution.get();
             boolean cancellationRequested = pending != null && pending.cancel(true);
             String message = "Chat request timed out before completion";
-            boolean errorDelivered = sendTerminal(emitter, "error", Map.of("message", message));
-            logger.warn("Chat SSE timed out: requestId={}, lastStep={}, timeoutMs={}, elapsedMs={}, "
-                            + "firstStatusMs={}, firstTokenMs={}, errorEventDelivered={}",
-                    requestId.get(), lastStep.get(), CHAT_STREAM_TIMEOUT_MS, elapsedMs(acceptedNanos),
-                    observedOrMissing(firstStatusMs), observedOrMissing(firstTokenMs), errorDelivered);
-            logger.info("Chat SSE timeout cancellation requested: requestId={}, cancellationRequested={}",
-                    requestId.get(), cancellationRequested);
+            boolean errorDelivered = sendTerminal(emitter, "error", Map.of("message", message,
+                    "code", "SSE_CONTAINER_TIMEOUT", "timeoutType", "SSE_CONTAINER"));
+            logger.warn("Chat SSE container timed out: requestId={}, lastStep={}, timeoutMs={}, elapsedMs={}, "
+                            + "remainingExecutionBudgetMs={}, firstStatusMs={}, firstTokenMs={}, "
+                            + "cancellationRequested={}, errorEventDelivered={}", requestId.get(), lastStep.get(),
+                    sseTimeoutMs, elapsedMs(acceptedNanos), executionContext.remainingMillis(),
+                    observedOrMissing(firstStatusMs), observedOrMissing(firstTokenMs), cancellationRequested,
+                    errorDelivered);
+            cleanup.run();
             emitter.complete();
         });
         emitter.onError(error -> {
             boolean firstTerminal = terminal.compareAndSet(false, true);
+            if (firstTerminal) executionContext.terminate(ChatExecutionContext.Termination.CLIENT_DISCONNECT);
             FutureTask<Void> pending = execution.get();
             boolean cancellationRequested = firstTerminal && pending != null && pending.cancel(true);
             logger.warn("Chat SSE emitter reported an error: requestId={}, lastStep={}, elapsedMs={}, "
@@ -188,15 +277,22 @@ public class ChatController {
                     observedOrMissing(firstTokenMs), error.getClass().getSimpleName(), rootCauseType(error), error);
             logger.info("Chat SSE disconnect cancellation requested: requestId={}, cancellationRequested={}",
                     requestId.get(), cancellationRequested);
+            cleanup.run();
         });
         emitter.onCompletion(() -> {
-            terminal.set(true);
+            if (terminal.compareAndSet(false, true)) {
+                executionContext.terminate(ChatExecutionContext.Termination.CLIENT_DISCONNECT);
+                FutureTask<Void> pending = execution.get();
+                if (pending != null) pending.cancel(true);
+            }
+            cleanup.run();
             logger.info("Chat SSE emitter completed: requestId={}, lastStep={}, elapsedMs={}, firstStatusMs={}, "
                             + "firstTokenMs={}", requestId.get(), lastStep.get(), elapsedMs(acceptedNanos),
                     observedOrMissing(firstStatusMs), observedOrMissing(firstTokenMs));
         });
         Runnable chatTask = () -> {
-            try {
+            try (ChatExecutionContext.Scope ignored = ChatExecutionContext.install(executionContext)) {
+                logConversationRequest("sse_async_task_started", request, userId);
                 service.stream(request, userId, sources -> send(emitter, "sources", sources, terminal),
                         token -> {
                             recordFirstEvent("token", requestId.get(), firstTokenMs, acceptedNanos);
@@ -226,8 +322,17 @@ public class ChatController {
                         rootCauseType(exception), exception);
                 if (!terminal.compareAndSet(false, true)) return;
                 try {
+                    cleanup.run();
+                    ChatExecutionContext.Termination cause = executionContext.termination();
+                    boolean evidenceProtocolFailure = hasCause(exception,
+                            com.example.raglab.application.EvidenceReviewProtocolException.class);
+                    String code = evidenceProtocolFailure ? "EVIDENCE_REVIEW_PROTOCOL_ERROR"
+                            : cause == ChatExecutionContext.Termination.MODEL_CALL_TIMEOUT
+                                    ? "MODEL_CALL_TIMEOUT" : "CHAT_REQUEST_FAILED";
+                    String timeoutType = evidenceProtocolFailure ? "NOT_A_TIMEOUT" : cause.name();
                     boolean errorDelivered = sendTerminal(emitter, "error", Map.of("message",
-                            exception.getMessage() == null ? "Chat request failed" : exception.getMessage()));
+                            exception.getMessage() == null ? "Chat request failed" : exception.getMessage(),
+                            "code", code, "timeoutType", timeoutType));
                     logger.info("Chat SSE failure event handled: requestId={}, lastStep={}, errorEventDelivered={}",
                             requestId.get(), lastStep.get(), errorDelivered);
                     emitter.complete();
@@ -237,6 +342,8 @@ public class ChatController {
                             rootCauseType(disconnected), disconnected);
                     emitter.completeWithError(disconnected);
                 }
+            } finally {
+                cleanup.run();
             }
         };
         try {
@@ -252,15 +359,32 @@ public class ChatController {
             if (pending != null) pending.cancel(false);
             logger.warn("Chat SSE request rejected by bounded executor: requestId={}, queueCapacityExceeded=true",
                     requestId.get());
+            executionContext.terminate(ChatExecutionContext.Termination.EXECUTOR_REJECTED);
             if (terminal.compareAndSet(false, true)) {
+                cleanup.run();
                 boolean errorDelivered = sendTerminal(emitter, "error", Map.of(
-                        "message", "Chat service is busy; please retry."));
+                        "message", "Chat service is busy; please retry.", "code", "EXECUTOR_REJECTED"));
                 logger.info("Chat SSE rejected request handled: requestId={}, errorEventDelivered={}",
                         requestId.get(), errorDelivered);
                 emitter.complete();
             }
         }
         return emitter;
+    }
+
+    private boolean hasCause(Throwable failure, Class<? extends Throwable> type) {
+        Throwable current = failure;
+        while (current != null) {
+            if (type.isInstance(current)) return true;
+            if (current.getCause() == current) break;
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private static ChatTimeoutSettings defaultTimeoutSettings() {
+        return new ChatTimeoutSettings(java.time.Duration.ofSeconds(330), java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(120), java.time.Duration.ofSeconds(15));
     }
 
     private void send(SseEmitter emitter, String event, Object data, AtomicBoolean terminal) {
@@ -305,6 +429,17 @@ public class ChatController {
         return user.userId();
     }
 
+    private void logConversationRequest(String stage, ChatRequest request, long userId) {
+        String conversationId = request.conversationId();
+        logger.info("Chat conversation identity diagnostic: stage={}, userIdFingerprint={}, "
+                        + "requestConversationIdFingerprint={}, resolvedConversationIdFingerprint={}, "
+                        + "conversationIdPresent={}, conversationIdSource={}",
+                stage, ConversationDiagnostics.userFingerprint(userId),
+                ConversationDiagnostics.conversationFingerprint(conversationId),
+                ConversationDiagnostics.conversationFingerprint(conversationId), conversationId != null,
+                conversationId == null ? "LEGACY_DEFAULT" : "REQUEST");
+    }
+
     private ConversationHistoryService.Turn authorizedTurn(ConversationHistoryService.Turn turn) {
         if (documents == null || turn.sources().isEmpty()) return turn;
         List<HistoricalSource> sources = turn.sources().stream().map(citation -> {
@@ -313,7 +448,7 @@ public class ChatController {
             return new HistoricalSource(citation.number(), false, "DOCUMENT_UNAVAILABLE", null);
         }).toList();
         return new ConversationHistoryService.Turn(turn.question(), turn.answer(), sources,
-                turn.provenanceKnown());
+                turn.provenanceKnown(), turn.turnId(), turn.requestId(), turn.createdAt(), turn.turnIndex());
     }
 
     private boolean canDisplayTurn(long userId, ConversationHistoryService.Turn turn) {

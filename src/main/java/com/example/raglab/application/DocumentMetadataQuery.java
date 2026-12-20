@@ -34,6 +34,11 @@ public interface DocumentMetadataQuery {
     /** Restricts filename hints before counting or exposing matches to the caller. */
     List<DocumentSummary> findByExactFileName(String fileName, int limit, List<String> documentIds);
 
+    default List<DocumentSummary> findByExactFileName(String fileName, int limit,
+            List<String> documentIds, List<String> knowledgeBaseIds) {
+        return findByExactFileName(fileName, limit, documentIds);
+    }
+
     List<IngestionSummary> findIngestions(String documentId, int page, int size);
 
     long countIngestions(String documentId);

@@ -30,6 +30,21 @@ public class ElasticsearchChunkSearch {
         return execute(buildRequest(parameters), parameters);
     }
 
+    /** Reads one already-authorized original chunk by its immutable document-generation identity. */
+    public java.util.Optional<ChunkSearchHit> findExactChunk(String documentId,String ingestionId,int chunkIndex) {
+        try {
+            var response=client.search(request->request.index(RagChunkIndexDefinition.INDEX_ALIAS).size(1)
+                    .query(query->query.bool(bool->bool
+                            .filter(filter->filter.term(term->term.field("documentId").value(documentId)))
+                            .filter(filter->filter.term(term->term.field("ingestionId").value(ingestionId)))
+                            .filter(filter->filter.term(term->term.field("chunkIndex").value(chunkIndex))))),
+                    ElasticsearchChunkDocument.class);
+            return response.hits().hits().stream().map(this::toSearchHit).findFirst();
+        } catch(Exception exception) {
+            throw new ChunkSearchException("Could not read an evaluation evidence chunk",exception);
+        }
+    }
+
     public PagedResult<ChunkSearchHit> searchByVector(
             ChunkSearchRequest parameters, List<Float> vector, String modelKey) {
         return execute(buildVectorRequest(parameters, vector, modelKey), parameters);

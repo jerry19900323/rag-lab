@@ -166,6 +166,25 @@ public class JdbcDocumentMetadataQuery implements DocumentMetadataQuery {
     }
 
     @Override
+    public List<DocumentSummary> findByExactFileName(String fileName, int limit,
+            List<String> documentIds, List<String> knowledgeBaseIds) {
+        if (documentIds.isEmpty() || knowledgeBaseIds.isEmpty()) return List.of();
+        String documentMarks = String.join(",", java.util.Collections.nCopies(documentIds.size(), "?"));
+        String baseMarks = String.join(",", java.util.Collections.nCopies(knowledgeBaseIds.size(), "?"));
+        String sql = "SELECT document_id, file_name, document_type, document_hash, character_count, chunk_count, "
+                + "current_ingestion_id, status, created_at, updated_at, document_summary, "
+                + "document_summary_status, document_summary_coverage, knowledge_base_id FROM rag_documents "
+                + "WHERE file_name=? AND document_id IN (" + documentMarks + ") AND knowledge_base_id IN ("
+                + baseMarks + ") ORDER BY document_id ASC LIMIT ?";
+        List<Object> parameters = new java.util.ArrayList<>();
+        parameters.add(fileName);
+        parameters.addAll(documentIds);
+        parameters.addAll(knowledgeBaseIds);
+        parameters.add(limit);
+        return jdbcTemplate.query(sql, this::mapDocument, parameters.toArray());
+    }
+
+    @Override
     public List<IngestionSummary> findIngestions(String documentId, int page, int size) {
         return jdbcTemplate.query("""
                 SELECT ingestion_id, document_id, document_hash, status,

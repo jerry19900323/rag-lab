@@ -51,8 +51,76 @@ logging:
       total-size-cap: ${RAG_LOG_TOTAL_SIZE_CAP:100MB}
 
 rag:
+  evaluation:
+    models:
+      allow-external-data: false
+    scoring:
+      max-concurrent-model-calls: 2
+      max-judge-calls-per-task: 500
+      max-embedding-calls-per-task: 1000
+      judge-output-tokens: 2048
+      judge-input-characters: 60000
+      judge-input-token-budget: 24000
+      embedding-input-characters: 12000
+      max-source-windows: 20
+      judge-timeout: 90s
+    max-cases: 2000
+    max-turns-per-case: 30
+    max-question-characters: 4000
+    max-reference-answer-characters: 12000
+    max-tags: 20
+    max-import-rows: 10000
+    max-import-bytes: 5242880
+    tasks:
+      worker-threads: 2
+      queue-capacity: 8
+      max-active: 2
+      default-concurrency: 1
+      max-concurrency: 2
+      max-concurrent-cases: 2
+      max-cases: 200
+    generation:
+      worker-threads: 1
+      queue-capacity: 4
+      max-active: 2
+      max-target-cases: 100
+      max-chunks: 200
+      chunks-per-call: 4
+      max-model-calls: 50
+      max-output-tokens: 2048
+      max-prompt-characters: 30000
+      max-task-token-budget: 1000000
+      semantic-duplicate-check-enabled: false
+      semantic-similarity-threshold: 0.92
+      max-semantic-embedding-calls: 500
+      max-semantic-candidates: 200
+      max-semantic-text-characters: 12000
+      call-timeout: 90s
+      task-timeout: 30m
+    policies:
+      max-dimensions: 32
+      max-name-characters: 160
+      max-configuration-characters: 4096
+      max-weight: 1000
+    drafts:
+      max-turns: 30
+      max-batch: 20
+      retention-days: 90
+      strict-review: false
+      max-payload-characters: 1000000
+      max-source-reference-characters: 16000
+      cleanup-delay-ms: 3600000
   evidence:
-    mode: DIRECT
+    mode: REVIEWED
+    review:
+      output:
+        min-tokens: 2048
+        max-tokens: 8192
+        unknown-model-cap: 2048
+        model-limit: 0
+        context-window: 0
+      cloudflare:
+        enable-thinking: false
   retrieval:
     vector:
       min-score: 0.8
@@ -60,7 +128,39 @@ rag:
         enabled: true
         min-score: 0.75
         top-k: 3
+      review-supplemental:
+        enabled: true
+        min-score: 0.75
+        max-candidates: 3
   chat:
+    # Keep these lifecycle limits stable; model parameter tuning is configured separately below.
+    timeout:
+      connect: 15s
+      sse-container: 330s
+      execution: 300s
+      model-call: 120s
+      heartbeat: 15s
+    # Stage-specific controls apply only to the confirmed Cloudflare Gemma 4 chat-template family.
+    # PROVIDER_DEFAULT omits the vendor parameter and restores the provider's default behavior.
+    model-parameters:
+      thinking:
+        routing: DISABLED
+        history-selection: DISABLED
+        document-selection: DISABLED
+        document-selection-expansion: DISABLED
+        answer: DISABLED
+      output:
+        # Structured-call budgets grow with the question, prior-turn count, or candidate count.
+        routing-min-tokens: 1024
+        routing-max-tokens: 2048
+        history-min-tokens: 512
+        history-max-tokens: 2048
+        history-tokens-per-item: 96
+        document-min-tokens: 512
+        document-max-tokens: 4096
+        document-tokens-per-item: 192
+        answer-default-tokens: 2048
+        answer-maximum-tokens: 8192
     default-top-k: ${RAG_CHAT_DEFAULT_TOP_K:5}
     history-max-turns: ${CHAT_HISTORY_MAX_TURNS:10}
     history-ttl: ${CHAT_HISTORY_TTL:24h}

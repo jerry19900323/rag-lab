@@ -1,0 +1,28 @@
+spring:
+  datasource:
+    url: ${RAG_IT_DB_URL:jdbc:mysql://127.0.0.1:3306/rag_lab_integration_test?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
+    username: ${RAG_IT_DB_USERNAME:rag_it}
+    password: ${RAG_IT_DB_PASSWORD:}
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: ${RAG_IT_REDIS_HOST:127.0.0.1}
+      port: ${RAG_IT_REDIS_PORT:6379}
+      password: ${RAG_IT_REDIS_PASSWORD:}
+      database: 15
+  elasticsearch:
+    uris: ${RAG_IT_ES_URIS:http://127.0.0.1:19200}
+rag:
+  integration-tests:
+    upgrade-url: ${RAG_IT_UPGRADE_DB_URL:jdbc:mysql://127.0.0.1:3306/rag_lab_integration_upgrade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
+    create-test-schemas: ${RAG_IT_CREATE_TEST_SCHEMAS:false}
+    provision:
+      username: ${RAG_IT_PROVISION_USERNAME:}
+      password: ${RAG_IT_PROVISION_PASSWORD:}
+      use-test-credentials: ${RAG_IT_PROVISION_USE_TEST_CREDENTIALS:false}
+  elasticsearch:
+    initialize-index: false
+  evaluation:
+    drafts:
+      strict-review: false

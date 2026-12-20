@@ -51,6 +51,12 @@ public class ChunkSearchService {
 
     public VectorRetrievalSettings vectorSettings() { return vectorSettings; }
 
+    public java.util.Optional<ChunkSearchHit> findExactChunk(String documentId,String ingestionId,int chunkIndex) {
+        if(documentId==null||documentId.isBlank()||ingestionId==null||ingestionId.isBlank()||chunkIndex<0)
+            return java.util.Optional.empty();
+        return search.findExactChunk(documentId,ingestionId,chunkIndex);
+    }
+
     public PagedResult<ChunkSearchHit> search(ChunkSearchRequest request) {
         if (request == null) throw new IllegalArgumentException("Search parameters are required");
         if (request.scopeIds() != null && request.scopeIds().isEmpty())
@@ -273,6 +279,97 @@ public class ChunkSearchService {
                             && candidate.rawScore() >= vectorSettings.minimumScore()).count(),
                     (int) all.stream().filter(candidate -> !Double.isFinite(candidate.rawScore())).count(),
                     selected, all.stream().limit(50).toList());
+        }
+
+        /** Returns bounded below-threshold vector hits for the REVIEWED decision only. */
+        public ReviewSupplementalResult reviewSupplementalCandidates(List<ChunkSearchHit> globalVector,
+                boolean globalVectorCompleted, double minimumScore, int maximumCandidates,
+                Set<String> excludedReferences) {
+            if (maximumCandidates < 1 || !Double.isFinite(minimumScore))
+                return new ReviewSupplementalResult(0, 0, 0, 0, List.of());
+            Map<String, MutableReviewSupplementalCandidate> unique = new LinkedHashMap<>();
+            int rawCount = 0;
+            int invalidSourceCount = 0;
+            if (globalVectorCompleted && globalVector != null) {
+                for (int index = 0; index < globalVector.size(); index++) {
+                    ChunkSearchHit hit = globalVector.get(index);
+                    rawCount++;
+                    if (!validReviewSource(hit)) {
+                        invalidSourceCount++;
+                        continue;
+                    }
+                    addReviewCandidate(unique, hit, "global_vector", index + 1);
+                }
+            }
+            Set<String> successfulScopedDocuments = metrics.stream()
+                    .filter(metric -> "scoped_vector".equals(metric.channel())
+                            && "COMPLETED".equals(metric.status()))
+                    .map(ChannelMetric::documentId).filter(java.util.Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toSet());
+            for (DocumentRanking ranking : rankings) {
+                if (!successfulScopedDocuments.contains(ranking.documentId())) continue;
+                for (RankedChunk item : ranking.vector()) {
+                    rawCount++;
+                    ChunkSearchHit hit = item.hit();
+                    if (!validReviewSource(hit)) {
+                        invalidSourceCount++;
+                        continue;
+                    }
+                    addReviewCandidate(unique, hit, "scoped_vector", item.rank());
+                }
+            }
+            List<ReviewSupplementalCandidate> eligible = unique.values().stream()
+                    .map(MutableReviewSupplementalCandidate::freeze)
+                    .filter(candidate -> !excludedReferences.contains(stableHitKey(candidate.hit())))
+                    .filter(candidate -> Double.isFinite(candidate.rawScore())
+                            && candidate.rawScore() >= minimumScore
+                            && candidate.rawScore() < vectorSettings.minimumScore())
+                    .sorted(Comparator.comparingDouble(ReviewSupplementalCandidate::rawScore).reversed()
+                            .thenComparing(candidate -> stableHitKey(candidate.hit())))
+                    .toList();
+            List<ReviewSupplementalCandidate> selected = eligible.stream()
+                    .limit(Math.min(maximumCandidates,
+                            VectorRetrievalSettings.MAX_REVIEW_SUPPLEMENTAL_CANDIDATES)).toList();
+            return new ReviewSupplementalResult(rawCount, unique.size(), eligible.size(), invalidSourceCount,
+                    selected);
+        }
+
+        private boolean validReviewSource(ChunkSearchHit hit) {
+            return hit != null && hit.documentId() != null && !hit.documentId().isBlank()
+                    && hit.ingestionId() != null && !hit.ingestionId().isBlank()
+                    && hit.chunkIndex() >= 0 && hit.content() != null && !hit.content().isBlank();
+        }
+
+        private void addReviewCandidate(Map<String, MutableReviewSupplementalCandidate> unique,
+                ChunkSearchHit hit, String channel, int rank) {
+            unique.computeIfAbsent(stableHitKey(hit), ignored -> new MutableReviewSupplementalCandidate(hit, rank))
+                    .add(hit, channel, rank);
+        }
+
+        private final class MutableReviewSupplementalCandidate {
+            private ChunkSearchHit hit;
+            private double score;
+            private int rank;
+            private final Map<String, Integer> ranks = new LinkedHashMap<>();
+
+            private MutableReviewSupplementalCandidate(ChunkSearchHit hit, int rank) {
+                this.hit = hit;
+                this.score = hit.score();
+                this.rank = rank;
+            }
+
+            private void add(ChunkSearchHit candidate, String channel, int candidateRank) {
+                ranks.merge(channel, candidateRank, Math::min);
+                if (Double.compare(candidate.score(), score) > 0) {
+                    hit = candidate;
+                    score = candidate.score();
+                    rank = candidateRank;
+                }
+            }
+
+            private ReviewSupplementalCandidate freeze() {
+                return new ReviewSupplementalCandidate(hit, score, rank, Map.copyOf(ranks));
+            }
         }
 
         private void addFallbackCandidate(Map<String, MutableVectorFallbackCandidate> unique,
@@ -507,6 +604,10 @@ public class ChunkSearchService {
         public ChannelMetric metric(boolean vector) {
             return (vector ? vectorMetricReference : lexicalMetricReference).get();
         }
+        public void cancel() {
+            lexical.cancel(true);
+            semantic.cancel(true);
+        }
     }
     public record ChannelMetric(String channel, String documentId, String documentVersion, String status,
             int count, int distinctCount, long durationMs, int esRequestCount, int requestSize, Long totalHits,
@@ -528,6 +629,11 @@ public class ChunkSearchService {
     public record VectorFallbackResult(int rawCandidateCount, int uniqueVectorCandidateCount,
             int eligibleFallbackCandidateCount, int atOrAboveNormalThresholdCount, int invalidScoreCount,
             List<VectorFallbackCandidate> candidates, List<VectorFallbackCandidate> diagnostics) {}
+    public record ReviewSupplementalCandidate(ChunkSearchHit hit, double rawScore, int rank,
+            Map<String, Integer> channelRanks) {}
+    public record ReviewSupplementalResult(int rawCandidateCount, int uniqueVectorCandidateCount,
+            int eligibleCandidateCount, int invalidSourceCount,
+            List<ReviewSupplementalCandidate> candidates) {}
 
     private static ChannelMetric completedMetric(String channel, String documentId, ChunkSearchRequest request,
             PagedResult<ChunkSearchHit> page, long durationMs, boolean vector) {
@@ -816,8 +922,17 @@ public class ChunkSearchService {
 
     private <T> List<T> await(List<CompletableFuture<T>> futures) {
         try {
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).get();
             return futures.stream().map(this::await).toList();
+        } catch (InterruptedException exception) {
+            futures.forEach(future -> future.cancel(true));
+            Thread.currentThread().interrupt();
+            throw new java.util.concurrent.CancellationException("Chunk retrieval was interrupted");
+        } catch (java.util.concurrent.ExecutionException exception) {
+            futures.forEach(future -> future.cancel(true));
+            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            throw new CompletionException(cause);
         } catch (RuntimeException failure) {
             futures.forEach(future -> future.cancel(true));
             throw failure;

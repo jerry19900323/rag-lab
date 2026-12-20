@@ -104,15 +104,29 @@ public class RagSearchExecutors {
                 if (previous == null) MDC.clear(); else MDC.setContextMap(previous);
             }
         };
+        CompletableFuture<T> result = new CompletableFuture<>();
+        java.util.concurrent.FutureTask<Void> submitted = new java.util.concurrent.FutureTask<>(() -> {
+            try {
+                result.complete(contextualTask.get());
+            } catch (Throwable failure) {
+                result.completeExceptionally(failure);
+            }
+            return null;
+        });
+        result.whenComplete((value, failure) -> {
+            if (result.isCancelled()) submitted.cancel(true);
+        });
         try {
-            return CompletableFuture.supplyAsync(contextualTask, executor);
+            executor.execute(submitted);
+            return result;
         } catch (java.util.concurrent.RejectedExecutionException rejected) {
             // Preserve recall and result semantics under saturation; execute on the bounded caller instead.
             try {
-                return CompletableFuture.completedFuture(contextualTask.get());
-            } catch (RuntimeException failure) {
-                return CompletableFuture.failedFuture(failure);
+                result.complete(contextualTask.get());
+            } catch (Throwable failure) {
+                result.completeExceptionally(failure);
             }
+            return result;
         }
     }
 

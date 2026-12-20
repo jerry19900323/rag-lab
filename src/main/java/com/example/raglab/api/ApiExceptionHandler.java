@@ -19,6 +19,7 @@ import com.example.raglab.application.AccessDeniedException;
 import com.example.raglab.application.DepartmentNotFoundException;
 import com.example.raglab.application.UserNotFoundException;
 import com.example.raglab.application.ManagementConflictException;
+import com.example.raglab.application.EvaluationQueueFullException;
 import com.example.raglab.application.DocumentIndexJobNotFoundException;
 import com.example.raglab.application.DocumentIndexQueueFullException;
 import com.example.raglab.infrastructure.elasticsearch.ChunkStoreException;
@@ -38,6 +39,12 @@ import org.slf4j.MDC;
 @RestControllerAdvice
 public class ApiExceptionHandler {
     private static final Logger logger = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler(EvaluationQueueFullException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Map<String, String> handleEvaluationQueueFull(EvaluationQueueFullException exception) {
+        return Map.of("error", exception.getMessage());
+    }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     @ResponseStatus(HttpStatus.PAYLOAD_TOO_LARGE)
@@ -73,6 +80,12 @@ public class ApiExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     public Map<String, String> handleManagementConflict(ManagementConflictException exception) {
         return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler(com.example.raglab.application.EvaluationPolicyConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String,String> handleEvaluationPolicyConflict(com.example.raglab.application.EvaluationPolicyConflictException exception){
+        return Map.of("error",exception.getMessage());
     }
 
     @ExceptionHandler(AdminRequiredException.class)

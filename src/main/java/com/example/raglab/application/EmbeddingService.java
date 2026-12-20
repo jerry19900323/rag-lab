@@ -207,6 +207,7 @@ public class EmbeddingService {
     public interface SearchSession {
         boolean configured();
         String modelKey();
+        default ModelProvider provider() { return null; }
         List<Float> embed(String text);
     }
 
@@ -220,6 +221,8 @@ public class EmbeddingService {
         @Override public boolean configured() { return model != null; }
 
         @Override public String modelKey() { return model == null ? null : EmbeddingService.modelKey(model); }
+
+        @Override public ModelProvider provider() { return model == null ? null : model.provider(); }
 
         @Override public List<Float> embed(String text) {
             if (model == null) throw new EmbeddingException("No EMBEDDING model is configured");

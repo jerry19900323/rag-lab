@@ -1,0 +1,3283 @@
+{
+  "schemaVersion": 1,
+  "sourceOfTruth": "Spring MVC controller annotations",
+  "generatedAt": "SOURCE_DERIVED",
+  "endpointCount": 122,
+  "endpoints": [
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "list",
+      "method": "GET",
+      "path": "/api/evaluation-datasets",
+      "requestType": "None",
+      "responseType": "PagedResult<DatasetView>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "query",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "status",
+          "type": "DatasetStatus",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "knowledgeBaseId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "createdBy",
+          "type": "Long",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "sort",
+          "type": "String",
+          "required": false,
+          "defaultValue": "updatedAt"
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 44
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "create",
+      "method": "POST",
+      "path": "/api/evaluation-datasets",
+      "requestType": "DatasetInput",
+      "responseType": "DatasetView",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 39
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "metadata",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/metadata",
+      "requestType": "None",
+      "responseType": "Metadata",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 36
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "template",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/template",
+      "requestType": "None",
+      "responseType": "ResponseEntity<byte[]>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "format",
+          "type": "String",
+          "required": false,
+          "defaultValue": "xlsx"
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 166
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "delete",
+      "method": "DELETE",
+      "path": "/api/evaluation-datasets/{datasetId}",
+      "requestType": "None",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "expectedRevision",
+          "type": "long",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "path:datasetId",
+        "query:expectedRevision"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 63
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "get",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/{datasetId}",
+      "requestType": "None",
+      "responseType": "DatasetView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 54
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "update",
+      "method": "PUT",
+      "path": "/api/evaluation-datasets/{datasetId}",
+      "requestType": "DatasetInput",
+      "responseType": "DatasetView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 59
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "activate",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/activate",
+      "requestType": "RevisionRequest",
+      "responseType": "DatasetView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 69
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "archive",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/archive",
+      "requestType": "RevisionRequest",
+      "responseType": "DatasetView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 75
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "sourceCandidates",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/{datasetId}/available-sources",
+      "requestType": "None",
+      "responseType": "PagedResult<com.example.raglab.application.DocumentSummary>",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "query",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 195
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "cases",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/{datasetId}/cases",
+      "requestType": "None",
+      "responseType": "PagedResult<CaseSummary>",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "caseCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "query",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "difficulty",
+          "type": "Difficulty",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "tag",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "multiTurn",
+          "type": "Boolean",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "behavior",
+          "type": "ExpectedAnswerBehavior",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "sort",
+          "type": "String",
+          "required": false,
+          "defaultValue": "sortOrder"
+        }
+      ],
+      "requiredParameters": [
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 96
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "createCase",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/cases",
+      "requestType": "CaseInput",
+      "responseType": "CaseView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 108
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "batchCases",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/cases/batch",
+      "requestType": "BatchCaseAction",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "action",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "body",
+        "path:datasetId",
+        "query:action"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 134
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "reorder",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/cases/reorder",
+      "requestType": "ReorderCases",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 145
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "deleteCase",
+      "method": "DELETE",
+      "path": "/api/evaluation-datasets/{datasetId}/cases/{caseId}",
+      "requestType": "None",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "caseId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "expectedRevision",
+          "type": "long",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "path:caseId",
+        "path:datasetId",
+        "query:expectedRevision"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 122
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "getCase",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/{datasetId}/cases/{caseId}",
+      "requestType": "None",
+      "responseType": "CaseView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "caseId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:caseId",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 112
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "updateCase",
+      "method": "PUT",
+      "path": "/api/evaluation-datasets/{datasetId}/cases/{caseId}",
+      "requestType": "CaseInput",
+      "responseType": "CaseView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "caseId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:caseId",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 116
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "copyCase",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/cases/{caseId}/copy",
+      "requestType": "CopyCaseRequest",
+      "responseType": "CaseView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "caseId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:caseId",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 128
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "copy",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/copy",
+      "requestType": "CopyDatasetRequest",
+      "responseType": "DatasetView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 87
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "export",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/{datasetId}/export",
+      "requestType": "None",
+      "responseType": "ResponseEntity<?>",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "format",
+          "type": "String",
+          "required": false,
+          "defaultValue": "json"
+        }
+      ],
+      "requiredParameters": [
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 154
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "importFile",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/imports",
+      "requestType": "MultipartFile",
+      "responseType": "ImportResult",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "file",
+          "type": "MultipartFile",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "strategy",
+          "type": "ImportStrategy",
+          "required": false,
+          "defaultValue": "ADD_ONLY"
+        },
+        {
+          "name": "expectedRevision",
+          "type": "long",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "multipart:file",
+        "path:datasetId",
+        "query:expectedRevision"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 184
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "validateImport",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/imports/validate",
+      "requestType": "MultipartFile",
+      "responseType": "ImportPreview",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "file",
+          "type": "MultipartFile",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "strategy",
+          "type": "ImportStrategy",
+          "required": false,
+          "defaultValue": "ADD_ONLY"
+        }
+      ],
+      "requiredParameters": [
+        "multipart:file",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 174
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "restore",
+      "method": "POST",
+      "path": "/api/evaluation-datasets/{datasetId}/restore",
+      "requestType": "RevisionRequest",
+      "responseType": "DatasetView",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 81
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "stats",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/{datasetId}/stats",
+      "requestType": "None",
+      "responseType": "DatasetStats",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 91
+    },
+    {
+      "module": "M01_M02_DATASET_CASE",
+      "controller": "EvaluationDatasetController",
+      "operation": "tags",
+      "method": "GET",
+      "path": "/api/evaluation-datasets/{datasetId}/tags",
+      "requestType": "None",
+      "responseType": "java.util.List<String>",
+      "pathParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationDatasetController.java",
+      "sourceLine": 149
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "list",
+      "method": "GET",
+      "path": "/api/evaluation-tasks",
+      "requestType": "None",
+      "responseType": "PagedResult<TaskView>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "query",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "status",
+          "type": "TaskStatus",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 34
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "create",
+      "method": "POST",
+      "path": "/api/evaluation-tasks",
+      "requestType": "CreateTask",
+      "responseType": "TaskView",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 31
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "metadata",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/metadata",
+      "requestType": "None",
+      "responseType": "TaskMetadata",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 29
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "delete",
+      "method": "DELETE",
+      "path": "/api/evaluation-tasks/{taskId}",
+      "requestType": "None",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 50
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "get",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}",
+      "requestType": "None",
+      "responseType": "TaskView",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 41
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "cancel",
+      "method": "POST",
+      "path": "/api/evaluation-tasks/{taskId}/cancel",
+      "requestType": "None",
+      "responseType": "TaskView",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 47
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "caseDetail",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/cases/{caseResultId}",
+      "requestType": "None",
+      "responseType": "List<TurnResultView>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "caseResultId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:caseResultId",
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 61
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "progress",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/progress",
+      "requestType": "None",
+      "responseType": "TaskProgress",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 43
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "report",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/report",
+      "requestType": "None",
+      "responseType": "TaskReport",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 44
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "rerun",
+      "method": "POST",
+      "path": "/api/evaluation-tasks/{taskId}/rerun",
+      "requestType": "RerunTask",
+      "responseType": "TaskView",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 48
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "results",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/results",
+      "requestType": "None",
+      "responseType": "PagedResult<TurnResultView>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "caseCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "scoringStatus",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "executionStatus",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 53
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "turnDetail",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/results/{turnResultId}",
+      "requestType": "None",
+      "responseType": "TurnResultView",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "turnResultId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId",
+        "path:turnResultId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 65
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "dimensions",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/results/{turnResultId}/dimensions",
+      "requestType": "None",
+      "responseType": "Object",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "turnResultId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId",
+        "path:turnResultId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 69
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "reviews",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/results/{turnResultId}/reviews",
+      "requestType": "None",
+      "responseType": "List<ReviewRecord>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "turnResultId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId",
+        "path:turnResultId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 77
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "review",
+      "method": "POST",
+      "path": "/api/evaluation-tasks/{taskId}/results/{turnResultId}/reviews",
+      "requestType": "SubmitReview",
+      "responseType": "ReviewRecord",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "turnResultId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:taskId",
+        "path:turnResultId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 74
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "snapshot",
+      "method": "GET",
+      "path": "/api/evaluation-tasks/{taskId}/snapshot",
+      "requestType": "None",
+      "responseType": "TaskSnapshot",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 42
+    },
+    {
+      "module": "M03_M07_M08_TASK_RESULT_REVIEW",
+      "controller": "EvaluationTaskController",
+      "operation": "start",
+      "method": "POST",
+      "path": "/api/evaluation-tasks/{taskId}/start",
+      "requestType": "None",
+      "responseType": "TaskView",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationTaskController.java",
+      "sourceLine": 46
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "list",
+      "method": "GET",
+      "path": "/api/evaluation-policies",
+      "requestType": "None",
+      "responseType": "PagedResult<EvaluationPolicyService.PolicyView>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "query",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "status",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 33
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "create",
+      "method": "POST",
+      "path": "/api/evaluation-policies",
+      "requestType": "EvaluationPolicyService.PolicyInput",
+      "responseType": "EvaluationPolicyService.PolicyView",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 37
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "dimensions",
+      "method": "GET",
+      "path": "/api/evaluation-policies/capabilities/dimensions",
+      "requestType": "None",
+      "responseType": "List<EvaluationEngine.DimensionDescriptor>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 47
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "evaluators",
+      "method": "GET",
+      "path": "/api/evaluation-policies/capabilities/evaluators",
+      "requestType": "None",
+      "responseType": "List<EvaluationEngine.EvaluatorDescriptor>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 46
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "modelCapabilities",
+      "method": "GET",
+      "path": "/api/evaluation-policies/capabilities/models",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 48
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "compatibility",
+      "method": "GET",
+      "path": "/api/evaluation-policies/compatibility",
+      "requestType": "None",
+      "responseType": "EvaluationPolicyService.Validation",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "policyId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "query:datasetId",
+        "query:policyId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 49
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "fromTemplate",
+      "method": "POST",
+      "path": "/api/evaluation-policies/from-template",
+      "requestType": "TemplateRequest",
+      "responseType": "EvaluationPolicyService.PolicyView",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 45
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "taskSnapshot",
+      "method": "GET",
+      "path": "/api/evaluation-policies/task-snapshot/{taskId}",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 50
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "templates",
+      "method": "GET",
+      "path": "/api/evaluation-policies/templates",
+      "requestType": "None",
+      "responseType": "List<EvaluationPolicyService.Template>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 44
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "delete",
+      "method": "DELETE",
+      "path": "/api/evaluation-policies/{id}",
+      "requestType": "None",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 39
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "get",
+      "method": "GET",
+      "path": "/api/evaluation-policies/{id}",
+      "requestType": "None",
+      "responseType": "EvaluationPolicyService.PolicyView",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 36
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "update",
+      "method": "PUT",
+      "path": "/api/evaluation-policies/{id}",
+      "requestType": "EvaluationPolicyService.PolicyInput",
+      "responseType": "EvaluationPolicyService.PolicyView",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 38
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "copy",
+      "method": "POST",
+      "path": "/api/evaluation-policies/{id}/copy",
+      "requestType": "CopyPolicy",
+      "responseType": "EvaluationPolicyService.PolicyView",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 40
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "status",
+      "method": "POST",
+      "path": "/api/evaluation-policies/{id}/status",
+      "requestType": "PolicyStatus",
+      "responseType": "EvaluationPolicyService.PolicyView",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 41
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "tasks",
+      "method": "GET",
+      "path": "/api/evaluation-policies/{id}/tasks",
+      "requestType": "None",
+      "responseType": "List<Map<String,Object>>",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 43
+    },
+    {
+      "module": "M04_M05_M06_POLICY_ENGINE",
+      "controller": "EvaluationPolicyController",
+      "operation": "validate",
+      "method": "POST",
+      "path": "/api/evaluation-policies/{id}/validate",
+      "requestType": "None",
+      "responseType": "EvaluationPolicyService.Validation",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationPolicyController.java",
+      "sourceLine": 42
+    },
+    {
+      "module": "M08_REVIEW_QUEUE",
+      "controller": "EvaluationReviewQueueController",
+      "operation": "list",
+      "method": "GET",
+      "path": "/api/evaluation-reviews",
+      "requestType": "None",
+      "responseType": "PagedResult<Map<String, Object>>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "policyId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "reviewStatus",
+          "type": "String",
+          "required": false,
+          "defaultValue": "PENDING"
+        },
+        {
+          "name": "reviewReason",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "evaluatorCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "dimensionCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "caseCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "questionKeyword",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "from",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "to",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "sort",
+          "type": "String",
+          "required": false,
+          "defaultValue": "createdAt"
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationReviewQueueController.java",
+      "sourceLine": 27
+    },
+    {
+      "module": "M08_REVIEW_QUEUE",
+      "controller": "EvaluationReviewQueueController",
+      "operation": "stats",
+      "method": "GET",
+      "path": "/api/evaluation-reviews/stats",
+      "requestType": "None",
+      "responseType": "Map<String, Long>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "policyId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "reviewStatus",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "reviewReason",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "evaluatorCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "dimensionCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "caseCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "questionKeyword",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "from",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "to",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationReviewQueueController.java",
+      "sourceLine": 49
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "comparability",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/comparability",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "baselineTaskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "controlTaskIds",
+          "type": "List<String>",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "mode",
+          "type": "String",
+          "required": false,
+          "defaultValue": "STRICT"
+        }
+      ],
+      "requiredParameters": [
+        "query:baselineTaskId",
+        "query:controlTaskIds"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 40
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "list",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/comparisons",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 42
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "create",
+      "method": "POST",
+      "path": "/api/evaluation-analytics/comparisons",
+      "requestType": "EvaluationAnalyticsService.CreateComparison",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 41
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "delete",
+      "method": "DELETE",
+      "path": "/api/evaluation-analytics/comparisons/{comparisonId}",
+      "requestType": "None",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "comparisonId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:comparisonId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 47
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "get",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/comparisons/{comparisonId}",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "comparisonId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:comparisonId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 43
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "config",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/comparisons/{comparisonId}/configuration",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "comparisonId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:comparisonId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 45
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "differences",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/comparisons/{comparisonId}/differences",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "comparisonId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "caseCode",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "status",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        }
+      ],
+      "requiredParameters": [
+        "path:comparisonId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 44
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "exportComparison",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/comparisons/{comparisonId}/export",
+      "requestType": "None",
+      "responseType": "ResponseEntity<byte[]>",
+      "pathParameters": [
+        {
+          "name": "comparisonId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "format",
+          "type": "String",
+          "required": false,
+          "defaultValue": "json"
+        }
+      ],
+      "requiredParameters": [
+        "path:comparisonId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 46
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "behavior",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/behavior",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 38
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "dimensions",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/dimensions",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 32
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "exportTask",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/export",
+      "requestType": "None",
+      "responseType": "ResponseEntity<byte[]>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "format",
+          "type": "String",
+          "required": false,
+          "defaultValue": "json"
+        }
+      ],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 39
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "failures",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/failures",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 34
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "groups",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/groups",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 33
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "performance",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/performance",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 35
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "report",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/report",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 31
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "retrieval",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/retrieval",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 37
+    },
+    {
+      "module": "M09_M10_REPORT_COMPARISON",
+      "controller": "EvaluationAnalyticsController",
+      "operation": "tokens",
+      "method": "GET",
+      "path": "/api/evaluation-analytics/tasks/{taskId}/tokens",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationAnalyticsController.java",
+      "sourceLine": 36
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "list",
+      "method": "GET",
+      "path": "/api/evaluation-case-drafts",
+      "requestType": "None",
+      "responseType": "PagedResult<Map<String,Object>>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "status",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "originType",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "query:datasetId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 45
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "createAuthored",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts",
+      "requestType": "EvaluationCaseDraftService.AuthoredDraftRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 41
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "batchPublish",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/batch/publish",
+      "requestType": "BatchPublishRequest",
+      "responseType": "List<Map<String,Object>>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 83
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "batchPublishRevisioned",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/batch/publish/v2",
+      "requestType": "RevisionedBatchPublishRequest",
+      "responseType": "EvaluationCaseDraftService.BatchPublishResult",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 85
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "batchReview",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/batch/review",
+      "requestType": "BatchReviewRequest",
+      "responseType": "List<Map<String,Object>>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 79
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "batchSubmit",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/batch/submit",
+      "requestType": "List<EvaluationCaseDraftService.DraftRevision>",
+      "responseType": "List<Map<String,Object>>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 75
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "duplicateCheck",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/duplicates/check",
+      "requestType": "EvaluationCaseDraftService.DuplicateCheckRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 33
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "fromEvaluationResult",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/evaluation-results",
+      "requestType": "EvaluationCaseDraftService.EvaluationResultRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 43
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "fromHistory",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/history",
+      "requestType": "EvaluationCaseDraftService.CreateHistoryDraft",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 39
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "preview",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/history/preview",
+      "requestType": "EvaluationCaseDraftService.HistoryRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 31
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "eligibility",
+      "method": "GET",
+      "path": "/api/evaluation-case-drafts/history/{conversationId}/eligibility",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "conversationId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:conversationId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 29
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "source",
+      "method": "GET",
+      "path": "/api/evaluation-case-drafts/published-cases/{caseId}/source",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "caseId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:caseId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 89
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "search",
+      "method": "GET",
+      "path": "/api/evaluation-case-drafts/search",
+      "requestType": "None",
+      "responseType": "PagedResult<Map<String,Object>>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "datasetId",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "datasetIds",
+          "type": "List<String>",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "status",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "reviewStatus",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "originType",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "createdBy",
+          "type": "Long",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "keyword",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "createdFrom",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "createdTo",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "updatedFrom",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "updatedTo",
+          "type": "Instant",
+          "required": false,
+          "defaultValue": null
+        },
+        {
+          "name": "sort",
+          "type": "String",
+          "required": false,
+          "defaultValue": "updatedAt"
+        },
+        {
+          "name": "direction",
+          "type": "String",
+          "required": false,
+          "defaultValue": "DESC"
+        },
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 47
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "previewSources",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/sources/preview",
+      "requestType": "EvaluationCaseDraftService.SourcePreviewRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 37
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "validateSources",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/sources/validate",
+      "requestType": "EvaluationCaseDraftService.SourceValidationRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 35
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "delete",
+      "method": "DELETE",
+      "path": "/api/evaluation-case-drafts/{draftId}",
+      "requestType": "None",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "draftId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "expectedRevision",
+          "type": "long",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "path:draftId",
+        "query:expectedRevision"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 71
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "get",
+      "method": "GET",
+      "path": "/api/evaluation-case-drafts/{draftId}",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "draftId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:draftId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 67
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "update",
+      "method": "PUT",
+      "path": "/api/evaluation-case-drafts/{draftId}",
+      "requestType": "com.example.raglab.application.EvaluationDatasetDtos.CaseInput",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "draftId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "expectedRevision",
+          "type": "long",
+          "required": true,
+          "defaultValue": null
+        },
+        {
+          "name": "shareOriginContent",
+          "type": "Boolean",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "body",
+        "path:draftId",
+        "query:expectedRevision"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 69
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "publish",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/{draftId}/publish",
+      "requestType": "PublishRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "draftId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:draftId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 81
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "review",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/{draftId}/review",
+      "requestType": "EvaluationCaseDraftService.ReviewInput",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "draftId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "expectedRevision",
+          "type": "long",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "body",
+        "path:draftId",
+        "query:expectedRevision"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 77
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "reviews",
+      "method": "GET",
+      "path": "/api/evaluation-case-drafts/{draftId}/reviews",
+      "requestType": "None",
+      "responseType": "List<Map<String,Object>>",
+      "pathParameters": [
+        {
+          "name": "draftId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:draftId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 87
+    },
+    {
+      "module": "M11_M12_M13_DRAFT_HISTORY_REGRESSION",
+      "controller": "EvaluationCaseDraftController",
+      "operation": "submit",
+      "method": "POST",
+      "path": "/api/evaluation-case-drafts/{draftId}/submit",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "draftId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "expectedRevision",
+          "type": "long",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [
+        "path:draftId",
+        "query:expectedRevision"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationCaseDraftController.java",
+      "sourceLine": 73
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "capabilities",
+      "method": "GET",
+      "path": "/api/evaluation-generation/capabilities",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 24
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "scopePreview",
+      "method": "POST",
+      "path": "/api/evaluation-generation/scope-preview",
+      "requestType": "EvaluationGenerationService.CreateRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 26
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "list",
+      "method": "GET",
+      "path": "/api/evaluation-generation/tasks",
+      "requestType": "None",
+      "responseType": "PagedResult<Map<String,Object>>",
+      "pathParameters": [],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        },
+        {
+          "name": "status",
+          "type": "String",
+          "required": false,
+          "defaultValue": null
+        }
+      ],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 28
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "create",
+      "method": "POST",
+      "path": "/api/evaluation-generation/tasks",
+      "requestType": "EvaluationGenerationService.CreateRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 27
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "get",
+      "method": "GET",
+      "path": "/api/evaluation-generation/tasks/{taskId}",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 29
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "cancel",
+      "method": "POST",
+      "path": "/api/evaluation-generation/tasks/{taskId}/cancel",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 34
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "copy",
+      "method": "POST",
+      "path": "/api/evaluation-generation/tasks/{taskId}/copy",
+      "requestType": "CopyRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 36
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "drafts",
+      "method": "GET",
+      "path": "/api/evaluation-generation/tasks/{taskId}/drafts",
+      "requestType": "None",
+      "responseType": "PagedResult<Map<String,Object>>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        }
+      ],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 32
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "progress",
+      "method": "GET",
+      "path": "/api/evaluation-generation/tasks/{taskId}/progress",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 30
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "results",
+      "method": "GET",
+      "path": "/api/evaluation-generation/tasks/{taskId}/results",
+      "requestType": "None",
+      "responseType": "PagedResult<Map<String,Object>>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "page",
+          "type": "int",
+          "required": false,
+          "defaultValue": "0"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "defaultValue": "20"
+        }
+      ],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 31
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "retry",
+      "method": "POST",
+      "path": "/api/evaluation-generation/tasks/{taskId}/retry-failed",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 35
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "start",
+      "method": "POST",
+      "path": "/api/evaluation-generation/tasks/{taskId}/start",
+      "requestType": "None",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [
+        {
+          "name": "taskId",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [
+        {
+          "name": "retryFailed",
+          "type": "boolean",
+          "required": false,
+          "defaultValue": "false"
+        }
+      ],
+      "requiredParameters": [
+        "path:taskId"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 33
+    },
+    {
+      "module": "M14_M15_GENERATION",
+      "controller": "EvaluationGenerationController",
+      "operation": "validate",
+      "method": "POST",
+      "path": "/api/evaluation-generation/validate",
+      "requestType": "EvaluationGenerationService.CreateRequest",
+      "responseType": "Map<String,Object>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/EvaluationGenerationController.java",
+      "sourceLine": 25
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "assignments",
+      "method": "GET",
+      "path": "/api/admin/model-assignments",
+      "requestType": "None",
+      "responseType": "List<ModelAssignment>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 89
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "assign",
+      "method": "PUT",
+      "path": "/api/admin/model-assignments/{purpose}",
+      "requestType": "ModelAssignmentInput",
+      "responseType": "ModelAssignment",
+      "pathParameters": [
+        {
+          "name": "purpose",
+          "type": "ModelPurpose",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:purpose"
+      ],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 95
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "connections",
+      "method": "GET",
+      "path": "/api/admin/model-connections",
+      "requestType": "None",
+      "responseType": "List<ModelConnectionView>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 50
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "create",
+      "method": "POST",
+      "path": "/api/admin/model-connections",
+      "requestType": "ModelConnectionInput",
+      "responseType": "ModelConnectionView",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body"
+      ],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 56
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "delete",
+      "method": "DELETE",
+      "path": "/api/admin/model-connections/{id}",
+      "requestType": "None",
+      "responseType": "void",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 70
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "update",
+      "method": "PUT",
+      "path": "/api/admin/model-connections/{id}",
+      "requestType": "ModelConnectionInput",
+      "responseType": "ModelConnectionView",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "body",
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 63
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "models",
+      "method": "GET",
+      "path": "/api/admin/model-connections/{id}/models",
+      "requestType": "None",
+      "responseType": "List<ModelOption>",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 77
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "test",
+      "method": "POST",
+      "path": "/api/admin/model-connections/{id}/test",
+      "requestType": "None",
+      "responseType": "ModelSettingsService.ModelConnectionTestResult",
+      "pathParameters": [
+        {
+          "name": "id",
+          "type": "String",
+          "required": true,
+          "defaultValue": null
+        }
+      ],
+      "queryParameters": [],
+      "requiredParameters": [
+        "path:id"
+      ],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 83
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "providers",
+      "method": "GET",
+      "path": "/api/admin/model-providers",
+      "requestType": "None",
+      "responseType": "List<ModelSettingsService.ModelProviderView>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 38
+    },
+    {
+      "module": "M16_MODEL_MANAGEMENT",
+      "controller": "ModelSettingsController",
+      "operation": "usageTypes",
+      "method": "GET",
+      "path": "/api/admin/model-usage-types",
+      "requestType": "None",
+      "responseType": "List<ModelUsageTypeView>",
+      "pathParameters": [],
+      "queryParameters": [],
+      "requiredParameters": [],
+      "source": "src/main/java/com/example/raglab/api/ModelSettingsController.java",
+      "sourceLine": 44
+    }
+  ]
+}

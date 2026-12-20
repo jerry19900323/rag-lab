@@ -45,7 +45,8 @@ public enum ModelProvider {
     public List<ModelPurpose> supportedPurposes() {
         return Arrays.stream(ModelPurpose.values())
                 .filter(purpose -> switch (purpose) {
-                    case ANSWER, CHAT, ROUTING, QUERY_REWRITE, DOCUMENT_SUMMARY,
+                    case ANSWER, CHAT, ROUTING, QUERY_REWRITE, DOCUMENT_SUMMARY, EVIDENCE_REVIEW,
+                            EVALUATION_JUDGE, EVALUATION_GENERATION,
                             INFORMATION_EXTRACTION, TRANSLATION, EMBEDDING -> true;
                     default -> false;
                 })
@@ -56,9 +57,14 @@ public enum ModelProvider {
     public boolean supports(ModelPurpose purpose) {
         return switch (purpose) {
             case EMBEDDING -> embedding;
-            case ANSWER, CHAT, ROUTING, QUERY_REWRITE, DOCUMENT_SUMMARY,
+            case EVALUATION_JUDGE, EVALUATION_GENERATION -> chat && supportsOpenAiCompatibleChat();
+            case ANSWER, CHAT, ROUTING, QUERY_REWRITE, DOCUMENT_SUMMARY, EVIDENCE_REVIEW,
                     INFORMATION_EXTRACTION, TRANSLATION -> chat;
             default -> true;
         };
+    }
+
+    private boolean supportsOpenAiCompatibleChat() {
+        return this==OPENAI||this==DEEPSEEK||this==DASHSCOPE||this==CLOUDFLARE;
     }
 }

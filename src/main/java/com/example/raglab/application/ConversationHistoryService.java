@@ -53,23 +53,36 @@ public class ConversationHistoryService {
 
     public void append(long userId, String conversationId, String question, String answer,
             List<ChunkSearchHit> sources) {
+        append(userId, conversationId, null, question, answer, sources);
+    }
+
+    public void append(long userId, String conversationId, String requestId, String question, String answer,
+            List<ChunkSearchHit> sources) {
         validate(userId, conversationId);
         String key = key(userId, conversationId);
         List<HistoricalSource> citations = new java.util.ArrayList<>();
         if (sources != null) for (int index = 0; index < sources.size(); index++)
             citations.add(new HistoricalSource(index + 1, true, null, sources.get(index)));
-        String value = json.writeValueAsString(new Turn(question, answer, citations, true));
         String archive = archiveKey(userId, conversationId);
         Long archiveSize = redis.opsForList().size(archive);
         if (archiveSize == null || archiveSize == 0) {
             List<String> retained = redis.opsForList().range(key, 0, -1);
             if (retained != null && !retained.isEmpty()) redis.opsForList().rightPushAll(archive, retained);
         }
+        Long archivePosition = redis.opsForList().size(archive);
+        long turnIndex = archivePosition == null ? 1 : archivePosition + 1;
+        String value = json.writeValueAsString(new Turn(question, answer, citations, true,
+                UUID.randomUUID().toString(), requestId, Instant.now().toString(), turnIndex));
         redis.opsForList().rightPush(key, value);
         redis.opsForList().trim(key, -maxTurns, -1);
         redis.expire(key, ttl);
         redis.opsForList().rightPush(archive, value);
         redis.expire(archive, ttl);
+        if (requestId != null && conversationId != null) {
+            redis.opsForValue().set(turnIndexKey(userId, conversationId, requestId), String.valueOf(turnIndex - 1), ttl);
+            redis.opsForSet().add(turnIndexSetKey(userId, conversationId), requestId);
+            redis.expire(turnIndexSetKey(userId, conversationId), ttl);
+        }
         if (conversationId != null) {
             redis.opsForValue().set(metaKey(userId, conversationId), Instant.now().toString(), ttl);
             String previewKey = previewKey(userId, conversationId);
@@ -123,11 +136,50 @@ public class ConversationHistoryService {
 
     public void delete(long userId, String conversationId) {
         validate(userId, conversationId);
+        var requestIds = redis.opsForSet().members(turnIndexSetKey(userId, conversationId));
+        if (requestIds != null) for (String requestId : requestIds)
+            redis.delete(turnIndexKey(userId, conversationId, requestId));
+        redis.delete(turnIndexSetKey(userId, conversationId));
         redis.delete(key(userId, conversationId));
         redis.delete(archiveKey(userId, conversationId));
         redis.delete(metaKey(userId, conversationId));
         redis.delete(previewKey(userId, conversationId));
         redis.opsForSet().remove(INDEX_PREFIX + userId, conversationId);
+    }
+
+    public Turn findByRequestId(long userId, String conversationId, String requestId) {
+        validate(userId, conversationId);
+        if (requestId == null || requestId.isBlank()) return null;
+        String position = redis.opsForValue().get(turnIndexKey(userId, conversationId, requestId));
+        if (position == null) return null;
+        String value;
+        try { value = redis.opsForList().index(archiveKey(userId, conversationId), Long.parseLong(position)); }
+        catch (NumberFormatException invalid) { return null; }
+        if (value == null) return null;
+        Turn turn = json.readValue(value, Turn.class);
+        return requestId.equals(turn.requestId()) ? turn : null;
+    }
+
+    public List<Turn> findContinuousTurns(long userId, String conversationId, List<String> requestIds) {
+        validate(userId, conversationId);
+        if (requestIds == null || requestIds.isEmpty()) return List.of();
+        List<Turn> turns = requestIds.stream().map(id -> findByRequestId(userId, conversationId, id)).toList();
+        if (turns.stream().anyMatch(java.util.Objects::isNull)) return List.of();
+        List<Long> positions = turns.stream().map(Turn::turnIndex).toList();
+        for (int i = 1; i < positions.size(); i++)
+            if (positions.get(i) == null || positions.get(i - 1) == null
+                    || positions.get(i) != positions.get(i - 1) + 1) return List.of();
+        return turns;
+    }
+
+    public List<Turn> availableStableTurns(long userId, String conversationId) {
+        validate(userId, conversationId);
+        var requestIds = redis.opsForSet().members(turnIndexSetKey(userId, conversationId));
+        if (requestIds == null || requestIds.isEmpty()) return List.of();
+        List<Turn> turns = requestIds.stream().map(id -> findByRequestId(userId, conversationId, id))
+                .filter(java.util.Objects::nonNull).sorted(java.util.Comparator.comparing(Turn::turnIndex,
+                        java.util.Comparator.nullsLast(Long::compareTo))).toList();
+        return turns;
     }
 
     private void validate(long userId, String conversationId) {
@@ -185,6 +237,14 @@ public class ConversationHistoryService {
         return PREVIEW_PREFIX + userId + ":" + conversationId;
     }
 
+    private String turnIndexKey(long userId, String conversationId, String requestId) {
+        return "rag:chat:turn:" + userId + ":" + conversationId + ":" + requestId;
+    }
+
+    private String turnIndexSetKey(long userId, String conversationId) {
+        return "rag:chat:turn-index:" + userId + ":" + conversationId;
+    }
+
     private ConversationPreview conversationPreview(long userId, String conversationId) {
         String saved = redis.opsForValue().get(previewKey(userId, conversationId));
         if (saved != null) return json.readValue(saved, ConversationPreview.class);
@@ -213,7 +273,10 @@ public class ConversationHistoryService {
     }
 
     public record Turn(String question, String answer, List<HistoricalSource> sources,
-            Boolean provenanceKnown) {
+            Boolean provenanceKnown, String turnId, String requestId, String createdAt, Long turnIndex) {
+        public Turn(String question, String answer, List<HistoricalSource> sources, Boolean provenanceKnown) {
+            this(question, answer, sources, provenanceKnown, null, null, null, null);
+        }
         public Turn(String question, String answer) { this(question, answer, List.of(), false); }
         public Turn(String question, String answer, List<HistoricalSource> sources) {
             this(question, answer, sources, false);
